@@ -1,0 +1,736 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ARCHETYPES,
+  ARIOCH_KEYS,
+  AriochTemporalKey,
+  CQNL_MODES,
+  CqnlModeId,
+  EbbePlanetId,
+  PLANET_SPECS,
+  PersonalityArchetypeId,
+  Q16_BAN3,
+  formatHex32,
+  formatHex8,
+  rebuildQuire,
+  createQuanta7,
+  tickQuanta7,
+  BAN3_WITNESS,
+} from './engine/cqnlMath';
+import {
+  createStandingWaveState,
+  injectDraftText,
+  reflectFromHolon,
+  stepWaveTick,
+  phaseLockPinch,
+  computeCongruenceQ16,
+  PinchEvent,
+} from './engine/standingWave';
+import {
+  createDualHolonState,
+  appendFrontalShard,
+  stepStormRedux,
+  runFullStormPass,
+  annealCalcifyFrontalToInfinity,
+  resetFrontalHolon,
+} from './engine/stormRedux';
+import { HolonNetworkBus } from './engine/holonNetwork';
+import {
+  createCapabilities,
+  tickCapabilities,
+  setDomainEnabled,
+  setAllCapabilitiesEnabled,
+  CapabilityDomain,
+} from './engine/capabilities';
+import { VizCanvas } from './components/VizCanvas';
+import { TriadFaceCanvas } from './components/TriadFaceCanvas';
+import { Fb0Canvas } from './components/Fb0Canvas';
+import { StandingWavePanel } from './components/StandingWavePanel';
+import { HolonNetworkView } from './components/HolonNetworkView';
+import { CapabilitiesView } from './components/CapabilitiesView';
+import { ArchitectureView } from './components/ArchitectureView';
+import { Be100View } from './components/Be100View';
+import {
+  Pause,
+  Play,
+  RotateCcw,
+  Layers,
+  Eraser,
+  Lock,
+  Unlock,
+  Plus,
+  Zap,
+  Flame,
+  Grid,
+} from 'lucide-react';
+
+type ActiveTab = 'workstation' | 'wave' | 'network' | 'be100' | 'capabilities' | 'architecture';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('workstation');
+  const [running, setRunning] = useState<boolean>(true);
+  const [mode, setMode] = useState<CqnlModeId>('mode_i');
+  const [planetId, setPlanetId] = useState<EbbePlanetId>('terra');
+  const [archetypeId, setArchetypeId] = useState<PersonalityArchetypeId>('diplomat');
+  const [ariochKey, setAriochKey] = useState<AriochTemporalKey>('Now');
+  const [tesseract, setTesseract] = useState<boolean>(true);
+  const [faceWireframe, setFaceWireframe] = useState<boolean>(false);
+  const [fb0ClearToken, setFb0ClearToken] = useState<number>(0);
+
+  const [draft, setDraft] = useState<string>('');
+  const [history, setHistory] = useState<PinchEvent[]>([]);
+  const [lipOpen01, setLipOpen01] = useState<number>(0.04);
+
+  const quire = useMemo(() => rebuildQuire(), []);
+  const waveRef = useRef(createStandingWaveState());
+  const dualHolonRef = useRef(createDualHolonState());
+  const weightsQ8Ref = useRef(dualHolonRef.current.frontal.weightsQ8);
+  const netBusRef = useRef(new HolonNetworkBus());
+  const quantaRef = useRef(createQuanta7());
+
+  const [capabilities, setCapabilities] = useState(() => createCapabilities());
+  const [, setVersion] = useState(0);
+  const [hud, setHud] = useState({
+    tickN: 0,
+    congruenceQ16: 0x00004800,
+    peakEnvQ16: 0,
+    coherenceQ16: 0,
+    atomHash: 0x811c9dc5,
+    phaseLocked: false,
+    quantaAnchor: 0,
+    quantaVel: 0,
+  });
+
+  const activePlanet = PLANET_SPECS.find((p) => p.id === planetId) ?? PLANET_SPECS[0];
+  const activeArchetype = ARCHETYPES.find((a) => a.id === archetypeId) ?? ARCHETYPES[0];
+
+  const speakTimeoutRef = useRef<number | null>(null);
+
+  const bump = useCallback(() => {
+    weightsQ8Ref.current = dualHolonRef.current.frontal.weightsQ8;
+    setVersion((v) => v + 1);
+  }, []);
+
+  // Main live organ tick (~16 Hz UI cadence; canvas loops render smoothly at 60 Hz)
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => {
+      const wave = waveRef.current;
+      const dh = dualHolonRef.current;
+
+      reflectFromHolon(wave, dh.frontal.weightsQ8, quire.stateHash);
+      stepWaveTick(wave);
+
+      const stim = wave.modelPureWave[wave.tickN % 64];
+      quantaRef.current = tickQuanta7(quantaRef.current, stim, 0x00001000);
+      const cong = computeCongruenceQ16(wave, quire.stateHash);
+
+      setHud({
+        tickN: wave.tickN,
+        congruenceQ16: cong,
+        peakEnvQ16: wave.peakEnvQ16,
+        coherenceQ16: wave.coherenceQ16,
+        atomHash: wave.atomHash,
+        phaseLocked: wave.phaseLocked,
+        quantaAnchor: quantaRef.current.anchor,
+        quantaVel: quantaRef.current.velocity,
+      });
+
+      if (wave.tickN % 4 === 0) {
+        setCapabilities((prev) => tickCapabilities(prev, wave.coherenceQ16));
+      }
+    }, 64);
+
+    return () => window.clearInterval(id);
+  }, [running, quire.stateHash]);
+
+  const handleDraftChange = useCallback((value: string) => {
+    setDraft(value);
+    injectDraftText(waveRef.current, value, activeArchetype.biasQ16);
+  }, [activeArchetype.biasQ16]);
+
+  const triggerFormantPulse = useCallback(() => {
+    setLipOpen01(0.78);
+    if (speakTimeoutRef.current !== null) {
+      window.clearTimeout(speakTimeoutRef.current);
+    }
+    speakTimeoutRef.current = window.setTimeout(() => setLipOpen01(0.05), 700);
+
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const f0 = 185 + (Math.abs(hud.coherenceQ16) % 160);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f0, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 1.18, ctx.currentTime + 0.18);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 0.92, ctx.currentTime + 0.42);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.06, ctx.currentTime + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.48);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.5);
+    } catch {
+      // Optional Web Audio synthesis fails silently if blocked
+    }
+  }, [hud.coherenceQ16]);
+
+  const handleSend = useCallback(() => {
+    if (!draft.trim()) return;
+    const ev = phaseLockPinch(
+      waveRef.current,
+      draft,
+      activeArchetype.code,
+      activePlanet.code
+    );
+    setHistory([...waveRef.current.pinchHistory]);
+    setDraft('');
+    setLipOpen01(0.85);
+    window.setTimeout(() => setLipOpen01(0.05), 550);
+    setHud((prev) => ({
+      ...prev,
+      atomHash: waveRef.current.atomHash,
+      coherenceQ16: ev.coherenceQ16,
+      peakEnvQ16: ev.peakEnvQ16,
+      phaseLocked: true,
+    }));
+  }, [draft, activeArchetype.code, activePlanet.code]);
+
+  const handleResetAll = useCallback(() => {
+    waveRef.current = createStandingWaveState();
+    dualHolonRef.current = createDualHolonState();
+    weightsQ8Ref.current = dualHolonRef.current.frontal.weightsQ8;
+    netBusRef.current.reset();
+    quantaRef.current = createQuanta7();
+    setCapabilities(createCapabilities());
+    setHistory([]);
+    setDraft('');
+    setMode('mode_i');
+    setPlanetId('terra');
+    setArchetypeId('diplomat');
+    setAriochKey('Now');
+    setTesseract(true);
+    setFb0ClearToken((t) => t + 1);
+    setVersion((v) => v + 1);
+  }, []);
+
+  const handleArioch = (key: AriochTemporalKey) => {
+    setAriochKey(key);
+    const seed = key.charCodeAt(0) * 0x1337;
+    injectDraftText(waveRef.current, key, seed);
+    stepWaveTick(waveRef.current);
+  };
+
+  const dh = dualHolonRef.current;
+  const dualityPhase01 = Math.max(0.2, Math.min(1, 1 - Math.abs(hud.peakEnvQ16 - hud.coherenceQ16) / (Q16_BAN3 * 1.6)));
+  const enabledCapCount = capabilities.filter((c) => c.enabled).length;
+
+  const navItems: ReadonlyArray<{ id: ActiveTab; label: string }> = [
+    { id: 'workstation', label: 'Workstation' },
+    { id: 'wave', label: 'Standing Wave' },
+    { id: 'network', label: 'Holon Net' },
+    { id: 'be100', label: 'BE-1.0.0' },
+    { id: 'capabilities', label: 'Capabilities' },
+    { id: 'architecture', label: 'Architecture' },
+  ];
+
+  return (
+    <div className="min-h-screen lab-starfield text-slate-200 flex flex-col">
+      {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
+      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#07090e]/95 backdrop-blur-xs">
+        <div className="max-w-[1440px] mx-auto px-5 h-14 flex items-center justify-between gap-8">
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveTab('workstation');
+            }}
+            className="text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
+          >
+            CQNL Workstation
+          </a>
+
+          <nav aria-label="Primary workstation views" className="hidden md:flex items-center gap-6">
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`text-sm font-medium whitespace-nowrap shrink-0 pb-0.5 transition-colors cursor-pointer ${
+                    active
+                      ? 'text-cyan-300 border-b border-cyan-400'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            onClick={handleResetAll}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-medium border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Reset State</span>
+          </button>
+        </div>
+
+        {/* Mobile navigation row */}
+        <nav
+          aria-label="Mobile workstation views"
+          className="flex md:hidden items-center gap-4 px-5 py-2 border-t border-slate-800/70 overflow-x-auto"
+        >
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === item.id ? 'text-cyan-300' : 'text-slate-400'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      <main id="top" className="flex-1 max-w-[1440px] w-full mx-auto px-5 py-5 space-y-5">
+        {activeTab === 'workstation' && (
+          <>
+            {/* Workspace Control Toolbar */}
+            <section
+              aria-label="Simulation controls"
+              className="bg-[#0d111a] border border-slate-800 rounded-md p-3.5 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setRunning((r) => !r)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {running ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Pause Tick</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Resume Tick</span>
+                    </>
+                  )}
+                </button>
+
+                <label htmlFor="planet-select" className="sr-only">
+                  Planet gravity context
+                </label>
+                <select
+                  id="planet-select"
+                  value={planetId}
+                  onChange={(e) => setPlanetId(e.target.value as EbbePlanetId)}
+                  className="bg-[#070a12] border border-slate-700 rounded-sm px-2.5 py-1.5 text-xs font-mono text-slate-200"
+                >
+                  {PLANET_SPECS.map((pl) => (
+                    <option key={pl.id} value={pl.id}>
+                      {pl.label} ({pl.note})
+                    </option>
+                  ))}
+                </select>
+
+                <label htmlFor="mode-select" className="sr-only">
+                  Visualizer mode
+                </label>
+                <select
+                  id="mode-select"
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as CqnlModeId)}
+                  className="bg-[#070a12] border border-slate-700 rounded-sm px-2.5 py-1.5 text-xs font-mono text-slate-200"
+                >
+                  {CQNL_MODES.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+
+                <label htmlFor="archetype-select" className="sr-only">
+                  Personality archetype
+                </label>
+                <select
+                  id="archetype-select"
+                  value={archetypeId}
+                  onChange={(e) => setArchetypeId(e.target.value as PersonalityArchetypeId)}
+                  className="bg-[#070a12] border border-slate-700 rounded-sm px-2.5 py-1.5 text-xs font-mono text-slate-200"
+                >
+                  {ARCHETYPES.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => setTesseract((t) => !t)}
+                  aria-pressed={tesseract}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    tesseract
+                      ? 'bg-cyan-500/15 border-cyan-500/60 text-cyan-300'
+                      : 'bg-[#070a12] border-slate-700 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>4D Tesseract</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Arioch temporal coordinates">
+                {ARIOCH_KEYS.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => handleArioch(k)}
+                    aria-pressed={ariochKey === k}
+                    className={`px-2 py-1 text-[11px] font-mono rounded-sm border transition-colors cursor-pointer ${
+                      ariochKey === k
+                        ? 'bg-amber-500/15 border-amber-500/60 text-amber-300'
+                        : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Dual-Holon Memory Ribbon */}
+            <section
+              aria-label="Dual-Holon memory banks"
+              className="bg-[#0d111a] border border-slate-800 rounded-md px-4 py-3 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-xs font-mono tabular-nums">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                  <div>
+                    <span className="text-slate-400">Frontal RW · </span>
+                    <span className="text-cyan-300 font-semibold">{dh.frontal.sizeMB} MB</span>
+                    <span className="text-slate-500"> / {dh.frontalMaxRamMB === 0 ? '∞ NVMe' : `${dh.frontalMaxRamMB} MB`}</span>
+                    <span className="text-slate-600 mx-1.5">·</span>
+                    <span className="text-slate-400">{formatHex32(dh.frontal.lastHash)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Infinity {dh.infinity.mapping} · </span>
+                    <span className="text-emerald-400 font-semibold">{dh.infinity.sizeMB} MB</span>
+                    <span className="text-slate-600 mx-1.5">·</span>
+                    <span className="text-slate-400">{formatHex32(dh.infinity.lastHash)}</span>
+                  </div>
+                </div>
+                <div className="text-slate-400">
+                  STORM <span className="text-amber-300">{dh.stormPhase}</span> · passes {dh.stormPasses} · anneals {dh.annealCount}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/70 pt-2.5">
+                <p className="text-[11px] font-mono text-slate-400 truncate max-w-full lg:max-w-xl min-w-0" title={dh.lastOpNote}>
+                  {dh.lastOpNote}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+                  <label htmlFor="ram-quota-select" className="sr-only">
+                    FrontalMaxRamMB limit
+                  </label>
+                  <select
+                    id="ram-quota-select"
+                    value={dh.frontalMaxRamMB}
+                    onChange={(e) => {
+                      dh.frontalMaxRamMB = Number(e.target.value);
+                      bump();
+                    }}
+                    className="bg-[#070a12] border border-slate-700 rounded-sm px-2 py-1 text-[11px] font-mono text-slate-300"
+                  >
+                    <option value={2048}>Max 2048 MB</option>
+                    <option value={512}>Max 512 MB</option>
+                    <option value={0}>0 (Unlimited NVMe)</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dh.freezeInfinityWeights = !dh.freezeInfinityWeights;
+                      dh.infinity.mapping = dh.freezeInfinityWeights ? 'RO' : 'RW';
+                      dh.lastOpNote = `FreezeInfinityWeights=${dh.freezeInfinityWeights ? 1 : 0} (Infinity mapped ${dh.infinity.mapping}).`;
+                      bump();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs border border-slate-700 bg-[#070a12] text-slate-200 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  >
+                    {dh.freezeInfinityWeights ? (
+                      <Lock className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                    ) : (
+                      <Unlock className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                    )}
+                    <span>{dh.freezeInfinityWeights ? 'Infinity Frozen' : 'Infinity Thawed'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      appendFrontalShard(dh, 128);
+                      bump();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3 text-cyan-400" aria-hidden="true" />
+                    <span>Append GGUF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stepStormRedux(dh);
+                      bump();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  >
+                    <Zap className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                    <span>STORM Step</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      runFullStormPass(dh);
+                      bump();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs border border-cyan-700/70 bg-cyan-950/50 text-cyan-200 hover:bg-cyan-900/50 whitespace-nowrap cursor-pointer"
+                  >
+                    <span>Run STORM</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      annealCalcifyFrontalToInfinity(dh, 64);
+                      bump();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs border border-amber-700/70 bg-amber-950/40 text-amber-200 hover:bg-amber-900/40 whitespace-nowrap cursor-pointer"
+                  >
+                    <Flame className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                    <span>Anneal → Infinity</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetFrontalHolon(dh);
+                      bump();
+                    }}
+                    className="px-2.5 py-1 rounded-sm text-xs border border-slate-700 bg-[#070a12] text-slate-400 hover:text-slate-200 whitespace-nowrap cursor-pointer"
+                  >
+                    Reset Frontal
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Primary Asymmetric Split Console */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-8 space-y-5">
+                <section className="bg-[#0d111a] border border-slate-800 rounded-md p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div>
+                      <h2 className="text-sm font-semibold text-slate-100">
+                        {CQNL_MODES.find((m) => m.id === mode)?.label}
+                      </h2>
+                      <p className="text-xs text-slate-400">
+                        {CQNL_MODES.find((m) => m.id === mode)?.description} · Frontal Q8 weight-field underlay
+                      </p>
+                    </div>
+                    <div className="text-xs font-mono text-slate-400 tabular-nums">
+                      tick {hud.tickN} · {enabledCapCount}/{capabilities.length} organs
+                    </div>
+                  </div>
+                  <VizCanvas
+                    mode={mode}
+                    planetId={planetId}
+                    tesseract={tesseract}
+                    running={running}
+                    congruenceQ16={hud.congruenceQ16}
+                    archetypeCode={activeArchetype.code}
+                    weightsQ8Ref={weightsQ8Ref}
+                  />
+                </section>
+
+                <StandingWavePanel
+                  waveRef={waveRef}
+                  draft={draft}
+                  onDraftChange={handleDraftChange}
+                  onSend={handleSend}
+                  onSpeak={triggerFormantPulse}
+                  history={history}
+                  peakEnvQ16={hud.peakEnvQ16}
+                  coherenceQ16={hud.coherenceQ16}
+                  atomHash={hud.atomHash}
+                  phaseLocked={hud.phaseLocked}
+                />
+              </div>
+
+              <aside className="lg:col-span-4 space-y-5">
+                <section className="bg-[#0d111a] border border-slate-800 rounded-md p-4">
+                  <div className="flex items-center justify-between mb-2.5">
+                    <h2 className="text-sm font-semibold text-slate-100">Triad Replicant Face</h2>
+                    <button
+                      type="button"
+                      onClick={() => setFaceWireframe((w) => !w)}
+                      aria-pressed={faceWireframe}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-cyan-300 cursor-pointer"
+                    >
+                      <Grid className="w-3 h-3" aria-hidden="true" />
+                      <span>Grid</span>
+                    </button>
+                  </div>
+                  <TriadFaceCanvas
+                    lipOpen01={lipOpen01}
+                    dualityPhase01={dualityPhase01}
+                    running={running}
+                    wireframe={faceWireframe}
+                  />
+                </section>
+
+                <section className="bg-[#0d111a] border border-slate-800 rounded-md p-4 space-y-2.5">
+                  <h2 className="text-sm font-semibold text-slate-100">Quire &amp; BAN3 Registers</h2>
+                  <dl className="grid grid-cols-2 gap-y-2 gap-x-3 text-xs font-mono tabular-nums">
+                    <dt className="text-slate-400">BAN3 Limit</dt>
+                    <dd className="text-right text-cyan-300">±0x{Q16_BAN3.toString(16).toUpperCase()}</dd>
+                    <dt className="text-slate-400">BAN3 Witness</dt>
+                    <dd className="text-right text-slate-200">{formatHex32(BAN3_WITNESS)}</dd>
+                    <dt className="text-slate-400">Quire Hash</dt>
+                    <dd className="text-right text-emerald-400">0x{formatHex8(quire.stateHash)}</dd>
+                    <dt className="text-slate-400">Congruence C(t)</dt>
+                    <dd className="text-right text-slate-200">{formatHex32(hud.congruenceQ16)}</dd>
+                    <dt className="text-slate-400">Quanta Anchor</dt>
+                    <dd className="text-right text-slate-200">{formatHex32(hud.quantaAnchor)}</dd>
+                    <dt className="text-slate-400">Arioch Frame</dt>
+                    <dd className="text-right text-amber-300">{ariochKey}</dd>
+                  </dl>
+                </section>
+
+                <section className="bg-[#0d111a] border border-slate-800 rounded-md p-4">
+                  <div className="flex items-center justify-between mb-2.5">
+                    <div>
+                      <h2 className="text-sm font-semibold text-slate-100">/dev/fb0 Scratchpad</h2>
+                      <p className="text-[11px] font-mono text-slate-400">384×384 · 8×8 wave patches</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFb0ClearToken((t) => t + 1)}
+                      aria-label="Clear /dev/fb0 scratchpad"
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
+                    >
+                      <Eraser className="w-3 h-3" aria-hidden="true" />
+                      <span>Clear</span>
+                    </button>
+                  </div>
+                  <div className="flex justify-center">
+                    <Fb0Canvas
+                      waveRef={waveRef}
+                      weightsQ8Ref={weightsQ8Ref}
+                      clearToken={fb0ClearToken}
+                      running={running}
+                      compact
+                    />
+                  </div>
+                </section>
+              </aside>
+            </div>
+          </>
+        )}
+
+        {activeTab === 'wave' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7">
+              <StandingWavePanel
+                waveRef={waveRef}
+                draft={draft}
+                onDraftChange={handleDraftChange}
+                onSend={handleSend}
+                onSpeak={triggerFormantPulse}
+                history={history}
+                peakEnvQ16={hud.peakEnvQ16}
+                coherenceQ16={hud.coherenceQ16}
+                atomHash={hud.atomHash}
+                phaseLocked={hud.phaseLocked}
+                expanded
+              />
+            </div>
+            <div className="lg:col-span-5 bg-[#0d111a] border border-slate-800 rounded-md p-5 flex flex-col items-center gap-3">
+              <div className="w-full flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-100">/dev/fb0 Multimodal Accumulator</h2>
+                  <p className="text-xs font-mono text-slate-400">ebbe_fb 0x9E3C · 64 spatial patches</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFb0ClearToken((t) => t + 1)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
+                >
+                  <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Clear</span>
+                </button>
+              </div>
+              <Fb0Canvas
+                waveRef={waveRef}
+                weightsQ8Ref={weightsQ8Ref}
+                clearToken={fb0ClearToken}
+                running={running}
+              />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'network' && (
+          <HolonNetworkView bus={netBusRef.current} onUpdate={bump} />
+        )}
+
+        {activeTab === 'be100' && <Be100View />}
+
+        {activeTab === 'capabilities' && (
+          <CapabilitiesView
+            capabilities={capabilities}
+            onToggleOne={(id) =>
+              setCapabilities((prev) =>
+                prev.map((c) => (c.id === id ? { ...c, enabled: !c.enabled } : c))
+              )
+            }
+            onToggleDomain={(d: CapabilityDomain, enabled: boolean) =>
+              setCapabilities((prev) => setDomainEnabled(prev, d, enabled))
+            }
+            onToggleAll={(enabled: boolean) =>
+              setCapabilities((prev) => setAllCapabilitiesEnabled(prev, enabled))
+            }
+          />
+        )}
+
+        {activeTab === 'architecture' && <ArchitectureView />}
+      </main>
+
+      <footer className="border-t border-slate-800/80 bg-[#07090e] py-4 px-5 mt-6">
+        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 font-mono">
+          <span>
+            CQNL / EBBE Dual-Holon Workstation · Client-side Q16.16 simulation · Zero AI runtime
+          </span>
+          <span>
+            self_certified = 0 · H = 0 · Not kernel/NVMe or Lean proof output
+          </span>
+        </div>
+      </footer>
+    </div>
+  );
+}

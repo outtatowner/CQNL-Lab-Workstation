@@ -1,0 +1,6 @@
+{
+  "name": "CQNL Workstation",
+  "description": "Dual-Holon Q16.16 fixed-point workstation featuring BAN3 algebra, standing-wave converse engine, /dev/fb0 scratchpad, 0x4D4F simplex network transposer, and 128 ebbe_* capability organs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
