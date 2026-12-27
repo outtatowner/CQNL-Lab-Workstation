@@ -60,6 +60,14 @@ import {
   setCompositorMode,
   Fb0CompositorMode,
 } from './engine/fb0HwaForge';
+import {
+  ConsoleMessage,
+  ConsoleRoleMode,
+  createInitialConsoleMessages,
+  populateMinGgufSet,
+  processFb0ConsoleInput,
+} from './engine/minGgufSet';
+import { Fb0ConsoleLanding } from './components/Fb0ConsoleLanding';
 import { StandingWavePanel } from './components/StandingWavePanel';
 import { HolonNetworkView } from './components/HolonNetworkView';
 import { CapabilitiesView } from './components/CapabilitiesView';
@@ -81,10 +89,10 @@ import {
   ArrowRight,
 } from 'lucide-react';
 
-type ActiveTab = 'workstation' | 'wave' | 'network' | 'be100' | 'fourdos' | 'capabilities' | 'architecture';
+type ActiveTab = 'fb0' | 'workstation' | 'wave' | 'network' | 'be100' | 'fourdos' | 'capabilities' | 'architecture';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('workstation');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('fb0');
   const [running, setRunning] = useState<boolean>(true);
   const [mode, setMode] = useState<CqnlModeId>('mode_i');
   const [planetId, setPlanetId] = useState<EbbePlanetId>('terra');
@@ -100,13 +108,25 @@ export default function App() {
 
   const quire = useMemo(() => rebuildQuire(), []);
   const waveRef = useRef(createStandingWaveState());
-  const dualHolonRef = useRef(createDualHolonState());
+  const dualHolonInit = useMemo(() => {
+    const dh = createDualHolonState();
+    const status = populateMinGgufSet(dh);
+    return { dh, status };
+  }, []);
+  const dualHolonRef = useRef(dualHolonInit.dh);
   const weightsQ8Ref = useRef(dualHolonRef.current.frontal.weightsQ8);
   const netBusRef = useRef(new HolonNetworkBus());
   const quantaRef = useRef(createQuanta7());
 
   const [capabilities, setCapabilities] = useState(() => createCapabilities());
+  const [ggufStatus, setGgufStatus] = useState(() => dualHolonInit.status);
   const [hwaForge, setHwaForge] = useState(() => createInitialHwaForgeState());
+  const [consoleMessages, setConsoleMessages] = useState<ConsoleMessage[]>(() =>
+    createInitialConsoleMessages(createInitialHwaForgeState())
+  );
+  const [consoleRoleMode, setConsoleRoleMode] = useState<ConsoleRoleMode>('auto');
+  const [consoleInput, setConsoleInput] = useState<string>('');
+  const consoleTurnRef = useRef<number>(0);
   const [quickHwaIntent, setQuickHwaIntent] = useState<string>('');
   const [, setVersion] = useState(0);
   const [hud, setHud] = useState({
@@ -222,12 +242,20 @@ export default function App() {
 
   const handleResetAll = useCallback(() => {
     waveRef.current = createStandingWaveState();
-    dualHolonRef.current = createDualHolonState();
+    const freshDh = createDualHolonState();
+    const freshStatus = populateMinGgufSet(freshDh);
+    dualHolonRef.current = freshDh;
     weightsQ8Ref.current = dualHolonRef.current.frontal.weightsQ8;
+    setGgufStatus(freshStatus);
     netBusRef.current.reset();
     quantaRef.current = createQuanta7();
     setCapabilities(createCapabilities());
-    setHwaForge(createInitialHwaForgeState());
+    const freshForge = createInitialHwaForgeState();
+    setHwaForge(freshForge);
+    setConsoleMessages(createInitialConsoleMessages(freshForge));
+    setConsoleRoleMode('auto');
+    setConsoleInput('');
+    consoleTurnRef.current = 0;
     setQuickHwaIntent('');
     setHistory([]);
     setDraft('');
@@ -239,6 +267,74 @@ export default function App() {
     setFb0ClearToken((t) => t + 1);
     setVersion((v) => v + 1);
   }, []);
+
+  const handleRepopulateGguf = useCallback(() => {
+    const status = populateMinGgufSet(dualHolonRef.current);
+    setGgufStatus(status);
+    setConsoleMessages((prev) => [
+      ...prev,
+      {
+        id: `sys-gguf-${Date.now()}`,
+        speaker: 'system',
+        timestamp: new Date().toTimeString().slice(0, 8),
+        text: status.lastMountNote,
+      },
+    ]);
+    bump();
+  }, [bump]);
+
+  const handleConsoleInputChange = useCallback((value: string) => {
+    setConsoleInput(value);
+    setDraft(value);
+    injectDraftText(waveRef.current, value, activeArchetype.biasQ16);
+  }, [activeArchetype.biasQ16]);
+
+  const handleConsoleSend = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const stamp = new Date().toTimeString().slice(0, 8);
+    const idBase = `${Date.now()}-${consoleTurnRef.current}`;
+
+    const ev = phaseLockPinch(
+      waveRef.current,
+      trimmed,
+      activeArchetype.code,
+      activePlanet.code
+    );
+    setHistory([...waveRef.current.pinchHistory]);
+    setHud((prev) => ({
+      ...prev,
+      atomHash: waveRef.current.atomHash,
+      coherenceQ16: ev.coherenceQ16,
+      peakEnvQ16: ev.peakEnvQ16,
+      phaseLocked: true,
+    }));
+
+    const result = processFb0ConsoleInput(trimmed, consoleRoleMode, hwaForge, consoleTurnRef.current);
+    consoleTurnRef.current = result.nextTurnCount;
+    setHwaForge(result.nextForge);
+    setConsoleInput('');
+    setDraft('');
+    setConsoleMessages((prev) => [
+      ...prev,
+      {
+        id: `u-${idBase}`,
+        speaker: 'user',
+        timestamp: stamp,
+        text: trimmed,
+      },
+      {
+        id: `r-${idBase}`,
+        speaker: result.speaker,
+        timestamp: stamp,
+        text: result.reply,
+        codeLang: result.codeLang,
+        emittedCode: result.emittedCode,
+        emittedFilename: result.emittedFilename,
+        spawnedHwaSymbol: result.spawnedHwaSymbol,
+      },
+    ]);
+  }, [activeArchetype.code, activePlanet.code, consoleRoleMode, hwaForge]);
 
   const handleGenerateHwa = useCallback((intent: string, presetId?: string) => {
     setHwaForge((prev) => generateHwaOnFb0(prev, intent, { presetId }));
@@ -272,6 +368,7 @@ export default function App() {
   const enabledCapCount = capabilities.filter((c) => c.enabled).length;
 
   const navItems: ReadonlyArray<{ id: ActiveTab; label: string }> = [
+    { id: 'fb0', label: '/dev/fb0' },
     { id: 'workstation', label: 'Workstation' },
     { id: 'wave', label: 'Standing Wave' },
     { id: 'network', label: 'Holon Net' },
@@ -282,22 +379,26 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen lab-starfield text-slate-200 flex flex-col">
+    <div
+      className={`min-h-screen lab-starfield text-slate-200 flex flex-col ${
+        activeTab === 'fb0' ? 'lg:h-screen lg:overflow-hidden' : ''
+      }`}
+    >
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#07090e]/95 backdrop-blur-xs">
-        <div className="max-w-[1440px] mx-auto px-5 h-14 flex items-center justify-between gap-8">
+        <div className="max-w-[1440px] mx-auto px-5 h-14 flex items-center justify-between gap-6">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
-              setActiveTab('workstation');
+              setActiveTab('fb0');
             }}
             className="text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
           >
             CQNL Workstation
           </a>
 
-          <nav aria-label="Primary workstation views" className="hidden md:flex items-center gap-6">
+          <nav aria-label="Primary workstation views" className="hidden md:flex items-center gap-5">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -347,6 +448,36 @@ export default function App() {
         </nav>
       </header>
 
+      {activeTab === 'fb0' ? (
+        <main id="top" className="flex-1 w-full flex flex-col min-w-0 min-h-0 lg:overflow-hidden">
+          <Fb0ConsoleLanding
+            waveRef={waveRef}
+            weightsQ8Ref={weightsQ8Ref}
+            clearToken={fb0ClearToken}
+            running={running}
+            forge={hwaForge}
+            ggufStatus={ggufStatus}
+            frontalSizeMB={dh.frontal.sizeMB}
+            frontalMaxRamMB={dh.frontalMaxRamMB}
+            atomHash={hud.atomHash}
+            coherenceQ16={hud.coherenceQ16}
+            messages={consoleMessages}
+            roleMode={consoleRoleMode}
+            inputValue={consoleInput}
+            onInputChange={handleConsoleInputChange}
+            onSendMessage={handleConsoleSend}
+            onSetRoleMode={setConsoleRoleMode}
+            onRepopulateGguf={handleRepopulateGguf}
+            onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
+            onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
+            onSetMode={(m: Fb0CompositorMode) => setHwaForge((prev) => setCompositorMode(prev, m))}
+            onTile={() => setHwaForge((prev) => tileHwasOnFb0(prev))}
+            onRecombineTop={handleRecombineTopHwas}
+            onClearWave={() => setFb0ClearToken((t) => t + 1)}
+            onClearHwas={() => setHwaForge((prev) => clearAllHwas(prev))}
+          />
+        </main>
+      ) : (
       <main id="top" className="flex-1 max-w-[1440px] w-full mx-auto px-5 py-5 space-y-5">
         {activeTab === 'workstation' && (
           <>
@@ -826,17 +957,20 @@ export default function App() {
 
         {activeTab === 'architecture' && <ArchitectureView />}
       </main>
+      )}
 
-      <footer className="border-t border-slate-800/80 bg-[#07090e] py-4 px-5 mt-6">
-        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 font-mono">
-          <span>
-            CQNL / EBBE Dual-Holon Workstation · Client-side Q16.16 simulation · Zero AI runtime
-          </span>
-          <span>
-            self_certified = 0 · H = 0 · Not kernel/NVMe or Lean proof output
-          </span>
-        </div>
-      </footer>
+      {activeTab !== 'fb0' && (
+        <footer className="border-t border-slate-800/80 bg-[#07090e] py-4 px-5 mt-6">
+          <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 font-mono">
+            <span>
+              CQNL / EBBE Dual-Holon Workstation · Client-side Q16.16 simulation · Zero AI runtime
+            </span>
+            <span>
+              self_certified = 0 · H = 0 · Not kernel/NVMe or Lean proof output
+            </span>
+          </div>
+        </footer>
+      )}
     </div>
   );
 }

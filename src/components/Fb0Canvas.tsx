@@ -15,6 +15,7 @@ interface Fb0CanvasProps {
   clearToken: number;
   running: boolean;
   compact?: boolean;
+  fullSize?: boolean;
   className?: string;
   hwas?: HwaInstance[];
   activeHwaId?: string | null;
@@ -34,6 +35,7 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   clearToken,
   running,
   compact = false,
+  fullSize = false,
   className = '',
   hwas = [],
   activeHwaId = null,
@@ -250,6 +252,11 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   };
 
   const interactive = compositorMode !== 'wave_only' && Boolean(onSelectHwa || onMoveHwa);
+  const sizeClass = fullSize
+    ? 'w-full h-full max-w-[min(100%,calc(100vh-11rem))] max-h-[min(100%,calc(100vh-11rem))] aspect-square'
+    : compact
+      ? 'w-full aspect-square max-w-[260px]'
+      : 'w-full aspect-square max-w-[384px]';
 
   return (
     <canvas
@@ -262,9 +269,7 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
       aria-label="/dev/fb0 384x384 8x8 multimodal phosphor scratchpad and HWA compositor"
       className={`block rounded-sm border border-slate-800 bg-[#060810] select-none touch-none ${
         interactive ? 'cursor-grab active:cursor-grabbing' : ''
-      } ${
-        compact ? 'w-full aspect-square max-w-[260px]' : 'w-full aspect-square max-w-[384px]'
-      } ${className}`}
+      } ${sizeClass} ${className}`}
     />
   );
 };
