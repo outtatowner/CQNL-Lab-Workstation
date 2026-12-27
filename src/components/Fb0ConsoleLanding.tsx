@@ -9,21 +9,28 @@ import {
   Eraser,
   GitMerge,
   LayoutGrid,
+  Minus,
+  Maximize2,
   Send,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import { StandingWaveState } from '../engine/standingWave';
 import { formatHex8 } from '../engine/cqnlMath';
 import {
+  Fb0Bounds,
   Fb0CompositorMode,
   Fb0HwaForgeState,
+  HwaInstance,
+  formatSealHex,
 } from '../engine/fb0HwaForge';
 import {
+  AI_STUDIO_ENVELOPE,
   ConsoleMessage,
   ConsoleRoleMode,
-  MIN_GGUF_SET,
-  MIN_GGUF_TOTAL_MB,
-  MIN_GGUF_TOTAL_TENSORS,
+  GGUF_CATALOG,
+  GGUF_PROFILES,
+  GgufProfileId,
   MinGgufMountStatus,
 } from '../engine/minGgufSet';
 import { Fb0Canvas } from './Fb0Canvas';
@@ -42,14 +49,18 @@ interface Fb0ConsoleLandingProps {
   messages: ConsoleMessage[];
   roleMode: ConsoleRoleMode;
   inputValue: string;
+  onBoundsChange: (bounds: Fb0Bounds) => void;
   onInputChange: (value: string) => void;
   onSendMessage: (text: string) => void;
   onSetRoleMode: (mode: ConsoleRoleMode) => void;
-  onRepopulateGguf: () => void;
+  onSelectProfile: (profileId: GgufProfileId) => void;
   onSelectHwa: (id: string) => void;
-  onMoveHwa: (id: string, x: number, y: number) => void;
+  onMoveHwa: (id: string, x: number, y: number, bounds: Fb0Bounds) => void;
+  onResizeHwa: (id: string, w: number, h: number, bounds: Fb0Bounds) => void;
+  onToggleMinimizeHwa: (id: string) => void;
+  onEnsureConsoleHwa: (bounds: Fb0Bounds) => void;
   onSetMode: (mode: Fb0CompositorMode) => void;
-  onTile: () => void;
+  onTile: (bounds: Fb0Bounds) => void;
   onRecombineTop: () => void;
   onClearWave: () => void;
   onClearHwas: () => void;
@@ -68,12 +79,12 @@ const COMPOSITOR_MODES: ReadonlyArray<{ id: Fb0CompositorMode; label: string }> 
 ];
 
 const QUICK_PROMPTS: ReadonlyArray<string> = [
-  'Hi, how are you?',
+  'Hi!',
   'Explain gravity simply',
-  'Make a paint app',
   'Build a mario game',
+  'Make a 6NF grid',
+  '/4dos',
   '/emit cpp',
-  '/gguf',
 ];
 
 export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
@@ -90,28 +101,86 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
   messages,
   roleMode,
   inputValue,
+  onBoundsChange,
   onInputChange,
   onSendMessage,
   onSetRoleMode,
-  onRepopulateGguf,
+  onSelectProfile,
   onSelectHwa,
   onMoveHwa,
+  onResizeHwa,
+  onToggleMinimizeHwa,
+  onEnsureConsoleHwa,
   onSetMode,
   onTile,
   onRecombineTop,
   onClearWave,
   onClearHwas,
 }) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState<Fb0Bounds>({ w: 1280, h: 780 });
   const [showGgufDrawer, setShowGgufDrawer] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
 
+  const dragWinRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  const resizeWinRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
+
+  // Measure screen-sized /dev/fb0 stage accurately
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      const desktop = window.innerWidth >= 768;
+      setIsDesktop(desktop);
+      const next: Fb0Bounds = {
+        w: Math.max(360, Math.round(rect.width)),
+        h: Math.max(360, Math.round(rect.height)),
+      };
+      setStageSize((prev) => (prev.w === next.w && prev.h === next.h ? prev : next));
+      onBoundsChange(next);
+    };
+
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [onBoundsChange]);
+
+  // Keep transcript pinned to latest line without scrolling the outer page
   useEffect(() => {
     const el = transcriptRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
   }, [messages.length]);
+
+  const consoleHwa: HwaInstance | undefined = forge.hwas.find(
+    (h) => h.archetype === 'console_io'
+  );
+  const hideHwaIds = consoleHwa ? [consoleHwa.id] : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,6 +210,66 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleWinHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!consoleHwa || !isDesktop) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    onSelectHwa(consoleHwa.id);
+    dragWinRef.current = {
+      id: consoleHwa.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: consoleHwa.x,
+      origY: consoleHwa.y,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleWinHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragWinRef.current) return;
+    const dx = e.clientX - dragWinRef.current.startX;
+    const dy = e.clientY - dragWinRef.current.startY;
+    onMoveHwa(
+      dragWinRef.current.id,
+      dragWinRef.current.origX + dx,
+      dragWinRef.current.origY + dy,
+      stageSize
+    );
+  };
+
+  const handleWinHeaderPointerUp = () => {
+    dragWinRef.current = null;
+  };
+
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!consoleHwa || !isDesktop) return;
+    e.stopPropagation();
+    onSelectHwa(consoleHwa.id);
+    resizeWinRef.current = {
+      id: consoleHwa.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      origW: consoleHwa.w,
+      origH: consoleHwa.h,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeWinRef.current) return;
+    const dx = e.clientX - resizeWinRef.current.startX;
+    const dy = e.clientY - resizeWinRef.current.startY;
+    onResizeHwa(
+      resizeWinRef.current.id,
+      resizeWinRef.current.origW + dx,
+      resizeWinRef.current.origH + dy,
+      stageSize
+    );
+  };
+
+  const handleResizePointerUp = () => {
+    resizeWinRef.current = null;
+  };
+
   const speakerLabelClass = (speaker: ConsoleMessage['speaker']): string => {
     if (speaker === 'diplomat') return 'text-emerald-400';
     if (speaker === 'engineer') return 'text-amber-300';
@@ -155,120 +284,389 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
     return 'SYS · /dev/fb0';
   };
 
-  return (
-    <section
-      aria-label="/dev/fb0 full-screen console with text I/O"
-      className="flex-1 w-full lg:h-[calc(100vh-3.5rem)] lg:min-h-[600px] lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 bg-[#07090e] min-w-0"
-    >
-      {/* Left pane: Full-height live /dev/fb0 framebuffer */}
-      <div className="lg:col-span-6 xl:col-span-5 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-800 bg-[#060810] min-w-0 lg:min-h-0 lg:h-full lg:overflow-hidden">
-        {/* Stage Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800/80 bg-[#0a0e17] shrink-0">
-          <div className="min-w-0">
-            <h1 className="text-xs font-mono font-semibold text-slate-100 tracking-wide">
-              /dev/fb0 · Live Framebuffer
-            </h1>
-            <p className="text-[11px] font-mono text-slate-400 tabular-nums">
-              384×384 · ebbe_fb 0x9E3C · {forge.hwas.length}/8 HWAs
-            </p>
-          </div>
-          <div className="flex items-center gap-1" role="group" aria-label="Compositor mode">
-            {COMPOSITOR_MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                aria-pressed={forge.compositorMode === m.id}
-                onClick={() => onSetMode(m.id)}
-                className={`px-2 py-1 text-[10px] font-mono rounded-sm border whitespace-nowrap cursor-pointer ${
-                  forge.compositorMode === m.id
-                    ? 'bg-cyan-500/15 border-cyan-500/60 text-cyan-300'
-                    : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+  const isConsoleActive = consoleHwa && forge.activeHwaId === consoleHwa.id;
+  const budgetBarPct = Math.min(100, Math.round((ggufStatus.totalMB / AI_STUDIO_ENVELOPE.containerRamMB) * 100));
+  const safeMarkerPct = Math.round((AI_STUDIO_ENVELOPE.safeGgufBudgetMB / AI_STUDIO_ENVELOPE.containerRamMB) * 100);
+  const showConsoleOverlay =
+    Boolean(consoleHwa && consoleHwa.visible) && forge.compositorMode !== 'wave_only';
+
+  const consoleBodyContent = (
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      {/* Persona + GGUF Profile Toolbar inside the Console HWA */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800 bg-[#0b101b] shrink-0">
+        <div className="flex items-center gap-1" role="group" aria-label="Active persona router">
+          {ROLE_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={roleMode === m.id}
+              onClick={() => onSetRoleMode(m.id)}
+              className={`px-2 py-0.5 text-[11px] font-mono rounded-sm border whitespace-nowrap cursor-pointer ${
+                roleMode === m.id
+                  ? 'bg-cyan-500/15 border-cyan-500/60 text-cyan-300'
+                  : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
         </div>
 
-        {/* Centered Full-Stage Canvas */}
-        <div className="flex-1 flex items-center justify-center p-3 sm:p-4 min-h-[300px] lg:min-h-0 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowGgufDrawer((v) => !v)}
+          aria-expanded={showGgufDrawer}
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-[11px] font-mono border border-slate-700 bg-[#070a12] text-emerald-300 hover:border-emerald-500/60 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Database className="w-3 h-3" aria-hidden="true" />
+          <span>
+            {ggufStatus.profileLabel} · {ggufStatus.totalMB} MB
+          </span>
+          {showGgufDrawer ? (
+            <ChevronUp className="w-3 h-3" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="w-3 h-3" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      {/* Collapsible 4dOS GGUF Profile & AI Studio Sweet-Spot Drawer */}
+      {showGgufDrawer && (
+        <div className="px-3 py-2.5 border-b border-slate-800 bg-[#070b14] space-y-2.5 shrink-0 max-h-60 overflow-y-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+            <span className="text-slate-300">
+              AI Studio target: <span className="text-cyan-300">{AI_STUDIO_ENVELOPE.vcpuRange}</span> ·{' '}
+              <span className="text-emerald-300">{AI_STUDIO_ENVELOPE.containerRamMB} MB RAM</span> · Frontal{' '}
+              <span className="text-amber-300">{frontalSizeMB} MB</span> /{' '}
+              {frontalMaxRamMB === 0 ? '∞' : `${frontalMaxRamMB} MB`}
+            </span>
+            <span className="text-slate-500">
+              {ggufStatus.mountedShardIds.length}/{GGUF_CATALOG.length} shards · {ggufStatus.tensorCount}t
+            </span>
+          </div>
+
+          {/* Budget meter with 1,536 MB safe sweet-spot marker */}
+          <div className="space-y-1">
+            <div className="relative h-2 w-full rounded-xs bg-slate-900 border border-slate-800 overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  ggufStatus.totalMB > AI_STUDIO_ENVELOPE.safeGgufBudgetMB
+                    ? 'bg-amber-400'
+                    : ggufStatus.profileId === 'sweet_spot'
+                      ? 'bg-emerald-400'
+                      : 'bg-cyan-400'
+                }`}
+                style={{ width: `${budgetBarPct}%` }}
+              />
+              <div
+                title={`Safe GGUF budget: ${AI_STUDIO_ENVELOPE.safeGgufBudgetMB} MB`}
+                className="absolute top-0 bottom-0 w-0.5 bg-amber-300"
+                style={{ left: `${safeMarkerPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
+              <span>0 MB</span>
+              <span className="text-amber-300/90">1,536 MB safe line</span>
+              <span>2,048 MB max</span>
+            </div>
+          </div>
+
+          {/* Profile selector buttons */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {GGUF_PROFILES.map((p) => {
+              const active = ggufStatus.profileId === p.id;
+              const sumMb = GGUF_CATALOG.filter((s) => p.shardIds.includes(s.id)).reduce((a, b) => a + b.sizeMB, 0);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onSelectProfile(p.id)}
+                  aria-pressed={active}
+                  className={`text-left px-2 py-1.5 rounded-sm border text-[10px] font-mono transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-200'
+                      : 'bg-[#0b101b] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="font-semibold truncate">{p.shortLabel}</div>
+                  <div className="text-slate-500">
+                    {p.shardIds.length}s · {sumMb} MB
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Compact specialist shard roster */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {GGUF_CATALOG.map((shard) => {
+              const mounted = ggufStatus.mountedShardIds.includes(shard.id);
+              return (
+                <div
+                  key={shard.id}
+                  className={`px-2 py-1.5 rounded-sm border text-[10px] font-mono ${
+                    mounted
+                      ? 'bg-[#0c1322] border-slate-700 text-slate-200'
+                      : 'bg-[#070a12] border-slate-800/60 text-slate-500'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={
+                        !mounted
+                          ? 'text-slate-600'
+                          : shard.roleOwner === 'diplomat'
+                            ? 'text-emerald-400'
+                            : shard.roleOwner === 'engineer'
+                              ? 'text-amber-300'
+                              : shard.roleOwner === '4dos'
+                                ? 'text-purple-300'
+                                : 'text-cyan-300'
+                      }
+                    >
+                      {shard.roleOwner.toUpperCase()} {mounted ? '· ON' : '· OFF'}
+                    </span>
+                    <span>
+                      {shard.sizeMB} MB · {shard.quant}
+                    </span>
+                  </div>
+                  <div className="truncate mt-0.5">{shard.capability}</div>
+                </div>
+              );
+            })}
+          </div>
+
+          <p className="text-[10px] font-mono text-slate-500">
+            Nominal deployment sizing vs. Cloud Run envelope. Client-side simulation runs compact Q8 pools with zero external LLM calls or NVMe mmap.
+          </p>
+        </div>
+      )}
+
+      {/* Scrollable Text I/O Transcript */}
+      <div
+        ref={transcriptRef}
+        role="log"
+        aria-live="polite"
+        aria-label="Conversation and HWA output stream"
+        className="flex-1 overflow-y-auto px-3 py-2.5 space-y-3 min-h-0"
+      >
+        {messages.map((msg) => (
+          <article
+            key={msg.id}
+            className={`space-y-1 ${
+              msg.speaker === 'user'
+                ? 'bg-slate-900/75 border border-slate-800 rounded-sm px-2.5 py-2'
+                : 'px-0.5'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+              <span className={`font-semibold tracking-wide ${speakerLabelClass(msg.speaker)}`}>
+                {speakerLabelText(msg.speaker)}
+              </span>
+              <span className="text-slate-500">{msg.timestamp}</span>
+            </div>
+            <p className="text-[13px] leading-relaxed text-slate-200 whitespace-pre-line break-words">
+              {msg.text}
+            </p>
+
+            {msg.emittedCode && msg.emittedFilename && (
+              <div className="mt-1.5 border border-slate-800 rounded-sm bg-[#05080f] overflow-hidden min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 border-b border-slate-800 bg-[#0a0f1a] text-[10px] font-mono">
+                  <span className="text-cyan-300 truncate">{msg.emittedFilename}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCode(msg.id, msg.emittedCode!)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
+                    >
+                      {copiedId === msg.id ? (
+                        <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-2.5 h-2.5" aria-hidden="true" />
+                      )}
+                      <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadCode(msg.emittedFilename!, msg.emittedCode!)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
+                    >
+                      <Download className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>Save</span>
+                    </button>
+                  </div>
+                </div>
+                <pre className="p-2.5 text-[10.5px] font-mono text-slate-300 overflow-x-auto max-h-40 leading-relaxed">
+                  {msg.emittedCode}
+                </pre>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+
+      {/* Quick Prompts + Anchored Text I/O Input Bar */}
+      <div className="border-t border-slate-800 bg-[#0b101b] px-3 py-2 space-y-1.5 shrink-0">
+        <div className="flex flex-wrap gap-1">
+          {QUICK_PROMPTS.map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => onSendMessage(q)}
+              className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-slate-800 bg-[#070a12] text-slate-400 hover:text-cyan-200 hover:border-cyan-500/50 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex items-center gap-1.5 min-w-0">
+          <label htmlFor="fb0-console-input" className="sr-only">
+            Type a message for Diplomat or an HWA command for Engineer
+          </label>
+          <input
+            id="fb0-console-input"
+            type="text"
+            value={inputValue}
+            onChange={(e) => onInputChange(e.target.value)}
+            placeholder="Chat with Diplomat or build/emit HWA (/help)…"
+            className="flex-1 min-w-0 bg-[#060912] border border-slate-700 rounded-sm px-2.5 py-1.5 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+          />
+          <button
+            type="submit"
+            disabled={!inputValue.trim()}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm text-xs font-medium bg-cyan-500 text-slate-950 hover:bg-cyan-400 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Send className="w-3 h-3" aria-hidden="true" />
+            <span>Send</span>
+          </button>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono text-slate-500 tabular-nums">
+          <span>
+            hash 0x{formatHex8(atomHash)} · C {(coherenceQ16 / 0x10000).toFixed(3)} · BAN3 ±0x7000
+          </span>
+          <span>self_certified = 0 · H = 0</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <section
+      aria-label="/dev/fb0 full-screen desktop with folded Text I/O Console HWA"
+      className="relative flex-1 w-full md:h-[calc(100vh-3.5rem)] md:min-h-[540px] flex flex-col bg-[#060810] min-w-0 md:overflow-hidden"
+    >
+      {/* Desktop: true screen-sized /dev/fb0 canvas + floating interactive Text I/O Console HWA */}
+      {isDesktop ? (
+        <div ref={stageRef} className="relative flex-1 w-full h-full min-h-0 overflow-hidden bg-[#060810]">
           <Fb0Canvas
             waveRef={waveRef}
             weightsQ8Ref={weightsQ8Ref}
             clearToken={clearToken}
             running={running}
-            fullSize
+            fillViewport
+            canvasWidth={stageSize.w}
+            canvasHeight={stageSize.h}
+            hideHwaIds={hideHwaIds}
             hwas={forge.hwas}
             activeHwaId={forge.activeHwaId}
             compositorMode={forge.compositorMode}
             onSelectHwa={onSelectHwa}
-            onMoveHwa={onMoveHwa}
+            onMoveHwa={(id, x, y) => onMoveHwa(id, x, y, stageSize)}
           />
-        </div>
 
-        {/* Framebuffer Footer Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-slate-800/80 bg-[#0a0e17] shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onTile}
-              disabled={forge.hwas.length === 0}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] font-mono border border-slate-700 bg-[#070a12] text-slate-200 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+          {/* Folded Interactive Text I/O Console HWA Window */}
+          {showConsoleOverlay && consoleHwa && (
+            <div
+              data-testid="console-io-hwa-window"
+              onPointerDown={() => onSelectHwa(consoleHwa.id)}
+              style={{
+                left: `${Math.min(consoleHwa.x, Math.max(0, stageSize.w - Math.min(consoleHwa.w, stageSize.w - 8)))}px`,
+                top: `${Math.min(consoleHwa.y, Math.max(0, stageSize.h - (consoleHwa.minimized ? 32 : Math.min(consoleHwa.h, stageSize.h - 56))))}px`,
+                width: `${Math.min(consoleHwa.w, Math.max(320, stageSize.w - 16))}px`,
+                height: consoleHwa.minimized
+                  ? '32px'
+                  : `${Math.min(consoleHwa.h, Math.max(260, stageSize.h - 60))}px`,
+                zIndex: 10 + consoleHwa.z,
+              }}
+              className={`absolute flex flex-col rounded-sm overflow-hidden border bg-[#0a0f1a]/95 shadow-2xl ${
+                isConsoleActive ? 'border-cyan-400/90' : 'border-slate-700'
+              }`}
             >
-              <LayoutGrid className="w-3 h-3 text-cyan-400" aria-hidden="true" />
-              <span>Tile</span>
-            </button>
-            <button
-              type="button"
-              onClick={onRecombineTop}
-              disabled={forge.hwas.length < 2}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] font-mono border border-amber-700/70 bg-amber-950/35 text-amber-200 hover:bg-amber-900/40 disabled:opacity-40 whitespace-nowrap cursor-pointer"
-            >
-              <GitMerge className="w-3 h-3 text-amber-400" aria-hidden="true" />
-              <span>Recombine</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClearWave}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] font-mono border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 whitespace-nowrap cursor-pointer"
-            >
-              <Eraser className="w-3 h-3" aria-hidden="true" />
-              <span>Clear Wave</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClearHwas}
-              disabled={forge.hwas.length === 0}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-[11px] font-mono border border-slate-700 bg-[#070a12] text-slate-400 hover:text-rose-300 disabled:opacity-40 whitespace-nowrap cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" aria-hidden="true" />
-              <span>Clear HWAs</span>
-            </button>
-          </div>
-          <span className="text-[10px] font-mono text-slate-500 hidden sm:inline">
-            Drag title bars to move HWAs
-          </span>
-        </div>
-      </div>
+              {/* Draggable HWA Title Bar */}
+              <div
+                onPointerDown={handleWinHeaderPointerDown}
+                onPointerMove={handleWinHeaderPointerMove}
+                onPointerUp={handleWinHeaderPointerUp}
+                onPointerCancel={handleWinHeaderPointerUp}
+                className={`flex items-center justify-between gap-2 px-2.5 h-8 shrink-0 border-b select-none cursor-grab active:cursor-grabbing ${
+                  isConsoleActive
+                    ? 'bg-[#122036] border-cyan-500/40'
+                    : 'bg-[#0e1624] border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[10px] font-mono font-bold text-cyan-300 shrink-0">
+                    {consoleHwa.slot === 0 ? 'H1' : `S${consoleHwa.slot}`}
+                  </span>
+                  <span className="text-[11px] font-mono font-semibold text-slate-100 truncate">
+                    HOLON_HWA__TEXT_IO_CONSOLE
+                  </span>
+                  <span className="hidden xl:inline text-[10px] font-mono text-slate-400 shrink-0">
+                    {formatSealHex(consoleHwa.seal)}
+                  </span>
+                </div>
 
-      {/* Right pane: Full-height Text I/O console wired to Diplomat + Engineer */}
-      <div className="lg:col-span-6 xl:col-span-7 flex flex-col bg-[#0b0f18] min-w-0 min-h-[520px] lg:min-h-0 lg:h-full lg:overflow-hidden">
-        {/* Console Header + GGUF Set Trigger */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800 bg-[#0d121d] shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xs font-mono font-semibold text-slate-100 whitespace-nowrap">
-              Text I/O Console
-            </span>
-            <div className="flex items-center gap-1" role="group" aria-label="Active persona router">
-              {ROLE_MODES.map((m) => (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    aria-label={consoleHwa.minimized ? 'Restore Text I/O Console HWA' : 'Minimize Text I/O Console HWA'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleMinimizeHwa(consoleHwa.id);
+                    }}
+                    className="p-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
+                  >
+                    {consoleHwa.minimized ? (
+                      <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                    ) : (
+                      <Minus className="w-3 h-3" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {!consoleHwa.minimized && consoleBodyContent}
+
+              {/* Corner Resize Handle */}
+              {!consoleHwa.minimized && (
+                <div
+                  role="separator"
+                  aria-label="Resize Text I/O Console HWA"
+                  onPointerDown={handleResizePointerDown}
+                  onPointerMove={handleResizePointerMove}
+                  onPointerUp={handleResizePointerUp}
+                  onPointerCancel={handleResizePointerUp}
+                  className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize z-20 flex items-end justify-end p-0.5 text-slate-500 hover:text-cyan-300"
+                >
+                  <span className="block w-2 h-2 border-r-2 border-b-2 border-current" />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Slim Bottom /dev/fb0 Taskbar */}
+          <div className="absolute bottom-2 left-3 right-3 z-50 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-sm border border-slate-800 bg-[#080d17]/95 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {COMPOSITOR_MODES.map((m) => (
                 <button
                   key={m.id}
                   type="button"
-                  aria-pressed={roleMode === m.id}
-                  onClick={() => onSetRoleMode(m.id)}
-                  className={`px-2 py-1 text-[11px] font-mono rounded-sm border whitespace-nowrap cursor-pointer ${
-                    roleMode === m.id
+                  aria-pressed={forge.compositorMode === m.id}
+                  onClick={() => onSetMode(m.id)}
+                  className={`px-2 py-0.5 rounded-sm border whitespace-nowrap cursor-pointer ${
+                    forge.compositorMode === m.id
                       ? 'bg-cyan-500/15 border-cyan-500/60 text-cyan-300'
                       : 'bg-[#070a12] border-slate-800 text-slate-400 hover:text-slate-200'
                   }`}
@@ -276,186 +674,107 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
                   {m.label}
                 </button>
               ))}
+
+              <span className="text-slate-700 mx-0.5">|</span>
+
+              <button
+                type="button"
+                onClick={() => onTile(stageSize)}
+                disabled={forge.hwas.length === 0}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-slate-700 bg-[#0a101d] text-slate-200 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+              >
+                <LayoutGrid className="w-3 h-3 text-cyan-400" aria-hidden="true" />
+                <span>Tile</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onRecombineTop}
+                disabled={forge.hwas.filter((h) => h.archetype !== 'console_io').length < 2}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-amber-700/70 bg-amber-950/35 text-amber-200 hover:bg-amber-900/40 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+              >
+                <GitMerge className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                <span>Recombine</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onEnsureConsoleHwa(stageSize)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-emerald-700/60 bg-emerald-950/35 text-emerald-300 hover:bg-emerald-900/40 whitespace-nowrap cursor-pointer"
+              >
+                <Terminal className="w-3 h-3" aria-hidden="true" />
+                <span>Console</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onClearWave}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-slate-700 bg-[#0a101d] text-slate-300 hover:text-slate-100 whitespace-nowrap cursor-pointer"
+              >
+                <Eraser className="w-3 h-3" aria-hidden="true" />
+                <span>Clear Wave</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onClearHwas}
+                disabled={forge.hwas.filter((h) => h.archetype !== 'console_io').length === 0}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-slate-700 bg-[#0a101d] text-slate-400 hover:text-rose-300 disabled:opacity-40 whitespace-nowrap cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                <span>Clear HWAs</span>
+              </button>
             </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setShowGgufDrawer((v) => !v)}
-            aria-expanded={showGgufDrawer}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-[11px] font-mono border border-slate-700 bg-[#070a12] text-emerald-300 hover:border-emerald-500/60 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Database className="w-3 h-3" aria-hidden="true" />
-            <span>
-              GGUF {ggufStatus.mountedShardIds.length}/{MIN_GGUF_SET.length} · {MIN_GGUF_TOTAL_MB} MB
-            </span>
-            {showGgufDrawer ? (
-              <ChevronUp className="w-3 h-3" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="w-3 h-3" aria-hidden="true" />
-            )}
-          </button>
-        </div>
-
-        {/* Collapsible Minimum GGUF Set Manifest Drawer */}
-        {showGgufDrawer && (
-          <div className="px-4 py-3 border-b border-slate-800 bg-[#080c14] space-y-2.5 shrink-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-              <span className="text-slate-300">
-                Frontal RW: <span className="text-cyan-300">{frontalSizeMB} MB</span> /{' '}
-                {frontalMaxRamMB === 0 ? '∞ NVMe' : `${frontalMaxRamMB} MB`} · {MIN_GGUF_TOTAL_TENSORS} canonical tensors
+            <div className="flex items-center gap-3 text-[10px] text-slate-400 tabular-nums whitespace-nowrap">
+              <span>
+                /dev/fb0 <span className="text-cyan-300">{stageSize.w}×{stageSize.h}</span>
               </span>
-              <button
-                type="button"
-                onClick={onRepopulateGguf}
-                className="px-2 py-0.5 rounded-sm border border-emerald-600/60 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/40 whitespace-nowrap cursor-pointer"
-              >
-                Re-populate Set
-              </button>
+              <span>
+                {forge.hwas.length}/8 HWAs
+              </span>
+              <span className="hidden lg:inline text-emerald-300">
+                {ggufStatus.profileLabel} ({ggufStatus.totalMB} MB)
+              </span>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-              {MIN_GGUF_SET.map((shard) => {
-                const mounted = ggufStatus.mountedShardIds.includes(shard.id);
-                return (
-                  <div
-                    key={shard.id}
-                    className="border border-slate-800 rounded-sm bg-[#0b101b] p-2.5 text-[11px] font-mono space-y-1 min-w-0"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className={shard.roleOwner === 'diplomat' ? 'text-emerald-400' : shard.roleOwner === 'engineer' ? 'text-amber-300' : 'text-cyan-300'}>
-                        {shard.roleOwner.toUpperCase()}
-                      </span>
-                      <span className={mounted ? 'text-emerald-400' : 'text-rose-400'}>
-                        {shard.sizeMB} MB · {shard.quant}
-                      </span>
-                    </div>
-                    <div className="text-slate-200 truncate" title={shard.filename}>
-                      {shard.filename}
-                    </div>
-                    <div className="text-slate-400 text-[10px]">
-                      {shard.capability}
-                    </div>
-                    <div className="text-slate-500 text-[10px]">
-                      {shard.level} · {shard.tensorNames.length} tensors
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="text-[10px] font-mono text-slate-500">
-              Client-side GGUF manifest + deterministic Q16/BAN3 handlers (zero external LLM calls; local NVMe .gguf binaries are not mounted in browser).
-            </p>
           </div>
-        )}
-
-        {/* Scrollable Text I/O Transcript */}
-        <div
-          ref={transcriptRef}
-          role="log"
-          aria-live="polite"
-          aria-label="Conversation and HWA output stream"
-          className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5 min-h-0"
-        >
-          {messages.map((msg) => (
-            <article
-              key={msg.id}
-              className={`space-y-1.5 ${
-                msg.speaker === 'user' ? 'bg-slate-900/60 border border-slate-800 rounded-sm px-3 py-2.5' : 'px-1'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
-                <span className={`font-semibold tracking-wide ${speakerLabelClass(msg.speaker)}`}>
-                  {speakerLabelText(msg.speaker)}
-                </span>
-                <span className="text-slate-500">{msg.timestamp}</span>
-              </div>
-              <p className="text-sm leading-relaxed text-slate-200 whitespace-pre-line break-words max-w-prose">
-                {msg.text}
-              </p>
-
-              {msg.emittedCode && msg.emittedFilename && (
-                <div className="mt-2 border border-slate-800 rounded-sm bg-[#05080f] overflow-hidden min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800 bg-[#0a0f1a] text-[11px] font-mono">
-                    <span className="text-cyan-300 truncate">{msg.emittedFilename}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCode(msg.id, msg.emittedCode!)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
-                      >
-                        {copiedId === msg.id ? (
-                          <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                        ) : (
-                          <Copy className="w-3 h-3" aria-hidden="true" />
-                        )}
-                        <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadCode(msg.emittedFilename!, msg.emittedCode!)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" aria-hidden="true" />
-                        <span>Save</span>
-                      </button>
-                    </div>
-                  </div>
-                  <pre className="p-3 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-48 leading-relaxed">
-                    {msg.emittedCode}
-                  </pre>
-                </div>
-              )}
-            </article>
-          ))}
         </div>
-
-        {/* Quick prompts strip + Anchored Text I/O input bar */}
-        <div className="border-t border-slate-800 bg-[#0d121d] px-4 py-2.5 space-y-2 shrink-0">
-          <div className="flex flex-wrap gap-1.5">
-            {QUICK_PROMPTS.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => onSendMessage(q)}
-                className="px-2 py-0.5 text-[11px] font-mono rounded-sm border border-slate-800 bg-[#070a12] text-slate-400 hover:text-cyan-200 hover:border-cyan-500/50 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-
-          <form onSubmit={handleSubmit} className="flex items-center gap-2 min-w-0">
-            <label htmlFor="fb0-console-input" className="sr-only">
-              Type a message for Diplomat or an HWA command for Engineer
-            </label>
-            <input
-              id="fb0-console-input"
-              type="text"
-              value={inputValue}
-              onChange={(e) => onInputChange(e.target.value)}
-              placeholder="Talk to Diplomat or ask Engineer to build/emit an HWA (/help)…"
-              className="flex-1 min-w-0 bg-[#070a12] border border-slate-700 rounded-sm px-3 py-2 text-sm font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+      ) : (
+        /* Mobile: stacked live /dev/fb0 graphic strip + full-width docked Text I/O Console HWA */
+        <div className="flex flex-col flex-1 w-full min-w-0">
+          <div className="h-[250px] w-full relative border-b border-slate-800 bg-[#060810] shrink-0 overflow-hidden">
+            <Fb0Canvas
+              waveRef={waveRef}
+              weightsQ8Ref={weightsQ8Ref}
+              clearToken={clearToken}
+              running={running}
+              fillViewport
+              fitToCanvas
+              canvasWidth={390}
+              canvasHeight={250}
+              hideHwaIds={hideHwaIds}
+              hwas={forge.hwas}
+              activeHwaId={forge.activeHwaId}
+              compositorMode={forge.compositorMode}
             />
-            <button
-              type="submit"
-              disabled={!inputValue.trim()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-medium bg-cyan-500 text-slate-950 hover:bg-cyan-400 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Send</span>
-            </button>
-          </form>
+            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-sm bg-[#070a12]/90 border border-slate-800 text-[10px] font-mono text-cyan-300">
+              /dev/fb0 · {forge.hwas.length} HWAs
+            </div>
+          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-500 tabular-nums">
-            <span>
-              hash 0x{formatHex8(atomHash)} · C {(coherenceQ16 / 0x10000).toFixed(3)} · BAN3 ±0x7000
-            </span>
-            <span>
-              Typing injects ψ⁺ into /dev/fb0 · self_certified = 0 · H = 0
-            </span>
+          <div className="flex-1 flex flex-col min-h-[460px] bg-[#0a0f1a] border-t border-cyan-500/40">
+            <div className="flex items-center justify-between px-3 py-1.5 bg-[#122036] border-b border-slate-800 text-[11px] font-mono">
+              <span className="text-cyan-300 font-semibold truncate">
+                H1 · HOLON_HWA__TEXT_IO_CONSOLE
+              </span>
+              <span className="text-slate-400 text-[10px] whitespace-nowrap">
+                {ggufStatus.totalMB} MB
+              </span>
+            </div>
+            {consoleBodyContent}
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 };

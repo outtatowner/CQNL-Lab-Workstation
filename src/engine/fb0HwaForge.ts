@@ -43,7 +43,15 @@ export const O_EBBE_BUNDLE_STATS = {
   ],
 } as const;
 
+export interface Fb0Bounds {
+  w: number;
+  h: number;
+}
+
+export const DEFAULT_FB0_BOUNDS: Fb0Bounds = { w: FB0_W, h: FB0_H };
+
 export type HwaArchetype =
+  | 'console_io'
   | 'paint'
   | 'text_editor'
   | 'image_editor'
@@ -72,6 +80,17 @@ export interface HwaPreset {
 }
 
 export const HWA_PRESETS: ReadonlyArray<HwaPreset> = [
+  {
+    id: 'console_io',
+    symbolName: 'HOLON_HWA__TEXT_IO_CONSOLE',
+    shortLabel: 'TEXT_IO',
+    title: 'TEXT_IO · Console HWA',
+    archetype: 'console_io',
+    defaultPrompt: 'Interactive Diplomat & Engineer text I/O console mounted as an HWA on /dev/fb0',
+    accentHex: '#22d3ee',
+    defaultW: 196,
+    defaultH: 152,
+  },
   {
     id: 'paint',
     symbolName: 'HOLON_HWA__PAINT',
@@ -227,6 +246,7 @@ export interface GenerateHwaOptions {
   y?: number;
   w?: number;
   h?: number;
+  bounds?: Fb0Bounds;
   parentSeals?: number[];
   customWeightsQ8?: Int16Array;
   customSymbolName?: string;
@@ -512,25 +532,32 @@ export function emitHwaBundleCode(hwa: HwaInstance, lang: HwaCodeLang): string {
   return hwa.sourceCpp;
 }
 
-function defaultPositionForSlot(slot: number, w: number, h: number): { x: number; y: number } {
+function defaultPositionForSlot(
+  slot: number,
+  w: number,
+  h: number,
+  bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS
+): { x: number; y: number } {
+  const bw = Math.max(FB0_W, bounds.w);
+  const bh = Math.max(FB0_H, bounds.h);
   const spots = [
     { x: 10, y: 12 },
-    { x: Math.max(8, FB0_W - w - 10), y: 12 },
-    { x: 10, y: Math.max(8, FB0_H - h - 10) },
-    { x: Math.max(8, FB0_W - w - 10), y: Math.max(8, FB0_H - h - 10) },
-    { x: Math.floor((FB0_W - w) / 2), y: Math.floor((FB0_H - h) / 2) },
+    { x: Math.max(8, bw - w - 12), y: 12 },
+    { x: 10, y: Math.max(8, bh - h - 12) },
+    { x: Math.max(8, bw - w - 12), y: Math.max(8, bh - h - 12) },
+    { x: Math.floor((bw - w) / 2), y: Math.floor((bh - h) / 2) },
     { x: 26, y: 38 },
-    { x: Math.max(8, FB0_W - w - 26), y: 44 },
-    { x: 28, y: Math.max(8, FB0_H - h - 28) },
+    { x: Math.max(8, bw - w - 26), y: 44 },
+    { x: 28, y: Math.max(8, bh - h - 28) },
   ];
   const p = spots[slot % spots.length];
   return {
-    x: clampInt(p.x, 4, FB0_W - w - 4),
-    y: clampInt(p.y, 4, FB0_H - h - 4),
+    x: clampInt(p.x, 4, Math.max(4, bw - w - 4)),
+    y: clampInt(p.y, 4, Math.max(4, bh - h - 4)),
   };
 }
 
-export function createInitialHwaForgeState(): Fb0HwaForgeState {
+export function createInitialHwaForgeState(bounds?: Fb0Bounds): Fb0HwaForgeState {
   let state: Fb0HwaForgeState = {
     hwas: [],
     activeHwaId: null,
@@ -538,13 +565,103 @@ export function createInitialHwaForgeState(): Fb0HwaForgeState {
     nextSlotSeq: 0,
     nextZ: 1,
     forgeTick: 0,
-    lastEvent: 'Forge ready — spawn any HOLON_HWA__* onto /dev/fb0 (384×384).',
+    lastEvent: 'Forge ready — spawn any HOLON_HWA__* onto /dev/fb0.',
   };
-  // Seed HOLON_1 (slot 0) with PAINT so /dev/fb0 visibly demonstrates live HWA synthesis on arrival
-  state = generateHwaOnFb0(state, 'paint', { x: 12, y: 14 });
-  state = generateHwaOnFb0(state, 'graph_calc', { x: 196, y: 232 });
+  // Seed HOLON_1 (slot 0) as the folded TEXT_IO_CONSOLE HWA, alongside PAINT & GRAPH_CALC
+  state = generateHwaOnFb0(state, 'paint', { x: 12, y: 14, bounds });
+  state = generateHwaOnFb0(state, 'graph_calc', { x: 196, y: 232, bounds });
   state.lastEvent = 'Seeded HOLON_1 (PAINT) + GRAPH_CALC on /dev/fb0 (ebbe_fb 0x9E3C).';
   return state;
+}
+
+export function createDesktopHwaForgeState(bounds: Fb0Bounds): Fb0HwaForgeState {
+  const bw = Math.max(384, bounds.w);
+  const bh = Math.max(384, bounds.h);
+  const isWide = bw >= 900;
+
+  let state: Fb0HwaForgeState = {
+    hwas: [],
+    activeHwaId: null,
+    compositorMode: 'wave_and_hwa',
+    nextSlotSeq: 0,
+    nextZ: 1,
+    forgeTick: 0,
+    lastEvent: 'Screen-sized /dev/fb0 initialized with folded TEXT_IO_CONSOLE HWA.',
+  };
+
+  if (isWide) {
+    const consoleW = clampInt(Math.round(bw * 0.5), 480, 760);
+    const consoleH = clampInt(bh - 86, 400, 780);
+    const sideW = clampInt(Math.round(bw - consoleW - 56), 240, 440);
+    const sideH = clampInt(Math.round((consoleH - 18) / 2), 180, 340);
+
+    state = generateHwaOnFb0(state, 'console_io', {
+      x: bw - consoleW - 18,
+      y: 18,
+      w: consoleW,
+      h: consoleH,
+      bounds: { w: bw, h: bh },
+    });
+    state = generateHwaOnFb0(state, 'paint', {
+      x: 18,
+      y: 18,
+      w: sideW,
+      h: sideH,
+      bounds: { w: bw, h: bh },
+    });
+    state = generateHwaOnFb0(state, 'graph_calc', {
+      x: 18,
+      y: 18 + sideH + 18,
+      w: sideW,
+      h: sideH,
+      bounds: { w: bw, h: bh },
+    });
+    // Focus console_io HWA on boot
+    const consoleHwa = state.hwas.find((h) => h.archetype === 'console_io');
+    if (consoleHwa) {
+      state = focusHwa(state, consoleHwa.id);
+    }
+  } else {
+    state = generateHwaOnFb0(state, 'console_io', {
+      x: 8,
+      y: 12,
+      w: Math.max(260, bw - 16),
+      h: clampInt(bh - 76, 300, 560),
+      bounds: { w: bw, h: bh },
+    });
+    state = generateHwaOnFb0(state, 'paint', {
+      x: 8,
+      y: 12,
+      w: 176,
+      h: 132,
+      bounds: { w: bw, h: bh },
+    });
+    const consoleHwa = state.hwas.find((h) => h.archetype === 'console_io');
+    if (consoleHwa) {
+      state = focusHwa(state, consoleHwa.id);
+    }
+  }
+
+  state.lastEvent = `Mounted screen-sized /dev/fb0 (${bw}×${bh}) with HOLON_1 TEXT_IO_CONSOLE + PAINT + GRAPH_CALC.`;
+  return state;
+}
+
+export function ensureConsoleHwa(state: Fb0HwaForgeState, bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS): Fb0HwaForgeState {
+  const existing = state.hwas.find((h) => h.archetype === 'console_io');
+  if (existing) {
+    return focusHwa(state, existing.id);
+  }
+  const bw = Math.max(384, bounds.w);
+  const bh = Math.max(384, bounds.h);
+  const w = bw >= 900 ? clampInt(Math.round(bw * 0.48), 460, 720) : Math.max(260, bw - 16);
+  const h = bw >= 900 ? clampInt(bh - 90, 380, 760) : clampInt(bh - 80, 300, 560);
+  return generateHwaOnFb0(state, 'console_io', {
+    x: bw >= 900 ? bw - w - 18 : 8,
+    y: 18,
+    w,
+    h,
+    bounds: { w: bw, h: bh },
+  });
 }
 
 export function generateHwaOnFb0(
@@ -554,9 +671,12 @@ export function generateHwaOnFb0(
 ): Fb0HwaForgeState {
   const input = (options.presetId || intentOrPreset || '').trim() || 'custom widget';
   const info = classifyHwaArchetype(input);
+  const bounds = options.bounds ?? DEFAULT_FB0_BOUNDS;
+  const maxW = Math.max(360, bounds.w - 16);
+  const maxH = Math.max(300, bounds.h - 64);
 
-  const w = clampInt(options.w ?? info.w, 128, 360);
-  const h = clampInt(options.h ?? info.h, 96, 300);
+  const w = clampInt(options.w ?? info.w, 128, maxW);
+  const h = clampInt(options.h ?? info.h, 96, maxH);
 
   // Determine slot: reuse lowest freed slot 0..MAX_HWAS_ON_FB0-1 so HOLON_1 stays bound to slot 0
   const usedSlots = new Set(state.hwas.map((item) => item.slot));
@@ -565,17 +685,17 @@ export function generateHwaOnFb0(
 
   let hwas = state.hwas;
   if (hwas.length >= MAX_HWAS_ON_FB0) {
-    // Drop lowest-z non-slot-0 window if full
+    // Drop lowest-z non-slot-0 and non-console window if full
     const dropCandidate = [...hwas]
       .sort((a, b) => a.z - b.z)
-      .find((item) => item.slot !== 0) ?? hwas[0];
+      .find((item) => item.slot !== 0 && item.archetype !== 'console_io') ?? hwas[0];
     hwas = hwas.filter((item) => item.id !== dropCandidate.id);
     slot = dropCandidate.slot;
   }
 
-  const pos = defaultPositionForSlot(slot, w, h);
-  const x = clampInt(options.x ?? pos.x, 4, FB0_W - w - 4);
-  const y = clampInt(options.y ?? pos.y, 4, FB0_H - h - 4);
+  const pos = defaultPositionForSlot(slot, w, h, bounds);
+  const x = clampInt(options.x ?? pos.x, 4, Math.max(4, bounds.w - w - 4));
+  const y = clampInt(options.y ?? pos.y, 4, Math.max(4, bounds.h - h - 4));
 
   const symbolName = options.customSymbolName || info.symbolName;
   const seq = state.nextSlotSeq + 1;
@@ -731,15 +851,36 @@ export function moveHwa(
   state: Fb0HwaForgeState,
   id: string,
   x: number,
-  y: number
+  y: number,
+  bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS
 ): Fb0HwaForgeState {
   return {
     ...state,
     hwas: state.hwas.map((h) => {
       if (h.id !== id) return h;
-      const nx = clampInt(Math.round(x), 0, Math.max(0, FB0_W - h.w));
-      const ny = clampInt(Math.round(y), 0, Math.max(0, FB0_H - (h.minimized ? 18 : h.h)));
+      const nx = clampInt(Math.round(x), 0, Math.max(0, bounds.w - h.w));
+      const ny = clampInt(Math.round(y), 0, Math.max(0, bounds.h - (h.minimized ? 26 : h.h)));
       return { ...h, x: nx, y: ny };
+    }),
+  };
+}
+
+export function resizeHwa(
+  state: Fb0HwaForgeState,
+  id: string,
+  w: number,
+  h: number,
+  bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS
+): Fb0HwaForgeState {
+  return {
+    ...state,
+    hwas: state.hwas.map((item) => {
+      if (item.id !== id) return item;
+      const minW = item.archetype === 'console_io' ? 320 : 128;
+      const minH = item.archetype === 'console_io' ? 240 : 96;
+      const nw = clampInt(Math.round(w), minW, Math.max(minW, bounds.w - item.x));
+      const nh = clampInt(Math.round(h), minH, Math.max(minH, bounds.h - item.y));
+      return { ...item, w: nw, h: nh };
     }),
   };
 }
@@ -772,23 +913,75 @@ export function removeHwa(state: Fb0HwaForgeState, id: string): Fb0HwaForgeState
   };
 }
 
-export function tileHwasOnFb0(state: Fb0HwaForgeState): Fb0HwaForgeState {
-  const visibleCount = state.hwas.length;
-  if (visibleCount === 0) return state;
+export function tileHwasOnFb0(
+  state: Fb0HwaForgeState,
+  bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS
+): Fb0HwaForgeState {
+  const count = state.hwas.length;
+  if (count === 0) return state;
 
-  const cols = visibleCount === 1 ? 1 : 2;
-  const rows = Math.ceil(visibleCount / cols);
-  const pad = 6;
-  const cellW = Math.floor((FB0_W - pad * (cols + 1)) / cols);
-  const cellH = Math.floor((FB0_H - pad * (rows + 1)) / rows);
+  const bw = bounds.w;
+  const bh = bounds.h;
+  const pad = bw >= 900 ? 12 : 6;
+  const bottomReserve = bw >= 900 ? 54 : 0;
+  const usableH = Math.max(200, bh - bottomReserve);
+
+  // Special smart tiling on wide screen-sized /dev/fb0 when console_io HWA is mounted
+  const consoleHwa = bw >= 900 ? state.hwas.find((h) => h.archetype === 'console_io') : undefined;
+  if (consoleHwa && count >= 2) {
+    const others = state.hwas.filter((h) => h.id !== consoleHwa.id);
+    const consoleW = clampInt(Math.round(bw * 0.48), 460, 740);
+    const leftW = bw - consoleW - pad * 3;
+    const oCols = others.length >= 4 ? 2 : 1;
+    const oRows = Math.ceil(others.length / oCols);
+    const cellW = Math.floor((leftW - pad * (oCols - 1)) / oCols);
+    const cellH = Math.floor((usableH - pad * (oRows + 1)) / oRows);
+
+    const tiled = state.hwas.map((hwa) => {
+      if (hwa.id === consoleHwa.id) {
+        return {
+          ...hwa,
+          x: bw - consoleW - pad,
+          y: pad,
+          w: consoleW,
+          h: usableH - pad * 2,
+          visible: true,
+          minimized: false,
+        };
+      }
+      const idx = others.indexOf(hwa);
+      const col = idx % oCols;
+      const row = Math.floor(idx / oCols);
+      return {
+        ...hwa,
+        x: pad + col * (cellW + pad),
+        y: pad + row * (cellH + pad),
+        w: Math.max(120, cellW),
+        h: Math.max(96, cellH),
+        visible: true,
+        minimized: false,
+      };
+    });
+
+    return {
+      ...state,
+      hwas: tiled,
+      lastEvent: `Tiled ${tiled.length} HWAs across ${bw}×${bh} /dev/fb0 with TEXT_IO_CONSOLE docked right.`,
+    };
+  }
+
+  const cols = count === 1 ? 1 : (bw >= 900 && count >= 5 ? 3 : 2);
+  const rows = Math.ceil(count / cols);
+  const cellW = Math.floor((bw - pad * (cols + 1)) / cols);
+  const cellH = Math.floor((usableH - pad * (rows + 1)) / rows);
 
   const tiled = state.hwas.map((hwa, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const w = clampInt(cellW, 96, FB0_W - pad * 2);
-    const h = clampInt(cellH, 76, FB0_H - pad * 2);
-    const x = clampInt(pad + col * (cellW + pad), 0, FB0_W - w);
-    const y = clampInt(pad + row * (cellH + pad), 0, FB0_H - h);
+    const w = clampInt(cellW, 96, bw - pad * 2);
+    const h = clampInt(cellH, 76, usableH - pad * 2);
+    const x = clampInt(pad + col * (cellW + pad), 0, bw - w);
+    const y = clampInt(pad + row * (cellH + pad), 0, usableH - h);
     return {
       ...hwa,
       x,
@@ -803,7 +996,7 @@ export function tileHwasOnFb0(state: Fb0HwaForgeState): Fb0HwaForgeState {
   return {
     ...state,
     hwas: tiled,
-    lastEvent: `Tiled ${tiled.length} HWA surface${tiled.length === 1 ? '' : 's'} onto 384×384 /dev/fb0.`,
+    lastEvent: `Tiled ${tiled.length} HWA surface${tiled.length === 1 ? '' : 's'} onto ${bw}×${bh} /dev/fb0.`,
   };
 }
 
@@ -1145,6 +1338,24 @@ export function renderHwaToFb0Canvas(
         ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
         ctx.fill();
       });
+      break;
+    }
+
+    case 'console_io': {
+      ctx.fillStyle = '#060a14';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.font = '8.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#34d399';
+      ctx.fillText('DIP> ready (HS-EN)', bx + 4, by + 11);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillText('ENG> /emit cpp OK', bx + 4, by + 24);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('GGUF sweet_spot', bx + 4, by + 37);
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillText('> _', bx + 4, by + bh - 8);
+      if ((tick >> 2) % 2 === 0) {
+        ctx.fillRect(bx + 18, by + bh - 12, 5, 7);
+      }
       break;
     }
 

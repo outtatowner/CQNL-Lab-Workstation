@@ -46,25 +46,29 @@ import { TriadFaceCanvas } from './components/TriadFaceCanvas';
 import { Fb0Canvas } from './components/Fb0Canvas';
 import { Fb0HwaForgePanel } from './components/Fb0HwaForgePanel';
 import {
-  createInitialHwaForgeState,
+  createDesktopHwaForgeState,
+  ensureConsoleHwa,
   generateHwaOnFb0,
   recombineHwas,
   stepHwaForge,
   focusHwa,
   moveHwa,
+  resizeHwa,
   toggleHwaVisibility,
   toggleHwaMinimized,
   removeHwa,
   tileHwasOnFb0,
   clearAllHwas,
   setCompositorMode,
+  Fb0Bounds,
   Fb0CompositorMode,
 } from './engine/fb0HwaForge';
 import {
   ConsoleMessage,
   ConsoleRoleMode,
+  GgufProfileId,
   createInitialConsoleMessages,
-  populateMinGgufSet,
+  populateGgufProfile,
   processFb0ConsoleInput,
 } from './engine/minGgufSet';
 import { Fb0ConsoleLanding } from './components/Fb0ConsoleLanding';
@@ -108,9 +112,18 @@ export default function App() {
 
   const quire = useMemo(() => rebuildQuire(), []);
   const waveRef = useRef(createStandingWaveState());
+  const initialBounds: Fb0Bounds = useMemo(() => {
+    if (typeof window === 'undefined') return { w: 1280, h: 780 };
+    return {
+      w: Math.max(360, window.innerWidth),
+      h: Math.max(480, window.innerHeight - 56),
+    };
+  }, []);
+  const fb0BoundsRef = useRef<Fb0Bounds>(initialBounds);
+
   const dualHolonInit = useMemo(() => {
     const dh = createDualHolonState();
-    const status = populateMinGgufSet(dh);
+    const status = populateGgufProfile(dh, 'sweet_spot');
     return { dh, status };
   }, []);
   const dualHolonRef = useRef(dualHolonInit.dh);
@@ -120,9 +133,9 @@ export default function App() {
 
   const [capabilities, setCapabilities] = useState(() => createCapabilities());
   const [ggufStatus, setGgufStatus] = useState(() => dualHolonInit.status);
-  const [hwaForge, setHwaForge] = useState(() => createInitialHwaForgeState());
+  const [hwaForge, setHwaForge] = useState(() => createDesktopHwaForgeState(initialBounds));
   const [consoleMessages, setConsoleMessages] = useState<ConsoleMessage[]>(() =>
-    createInitialConsoleMessages(createInitialHwaForgeState())
+    createInitialConsoleMessages(createDesktopHwaForgeState(initialBounds), dualHolonInit.status)
   );
   const [consoleRoleMode, setConsoleRoleMode] = useState<ConsoleRoleMode>('auto');
   const [consoleInput, setConsoleInput] = useState<string>('');
@@ -243,16 +256,16 @@ export default function App() {
   const handleResetAll = useCallback(() => {
     waveRef.current = createStandingWaveState();
     const freshDh = createDualHolonState();
-    const freshStatus = populateMinGgufSet(freshDh);
+    const freshStatus = populateGgufProfile(freshDh, 'sweet_spot');
     dualHolonRef.current = freshDh;
     weightsQ8Ref.current = dualHolonRef.current.frontal.weightsQ8;
     setGgufStatus(freshStatus);
     netBusRef.current.reset();
     quantaRef.current = createQuanta7();
     setCapabilities(createCapabilities());
-    const freshForge = createInitialHwaForgeState();
+    const freshForge = createDesktopHwaForgeState(fb0BoundsRef.current);
     setHwaForge(freshForge);
-    setConsoleMessages(createInitialConsoleMessages(freshForge));
+    setConsoleMessages(createInitialConsoleMessages(freshForge, freshStatus));
     setConsoleRoleMode('auto');
     setConsoleInput('');
     consoleTurnRef.current = 0;
@@ -268,8 +281,12 @@ export default function App() {
     setVersion((v) => v + 1);
   }, []);
 
-  const handleRepopulateGguf = useCallback(() => {
-    const status = populateMinGgufSet(dualHolonRef.current);
+  const handleBoundsChange = useCallback((bounds: Fb0Bounds) => {
+    fb0BoundsRef.current = bounds;
+  }, []);
+
+  const handleSelectProfile = useCallback((profileId: GgufProfileId) => {
+    const status = populateGgufProfile(dualHolonRef.current, profileId);
     setGgufStatus(status);
     setConsoleMessages((prev) => [
       ...prev,
@@ -310,9 +327,17 @@ export default function App() {
       phaseLocked: true,
     }));
 
-    const result = processFb0ConsoleInput(trimmed, consoleRoleMode, hwaForge, consoleTurnRef.current);
+    const result = processFb0ConsoleInput(trimmed, consoleRoleMode, hwaForge, consoleTurnRef.current, {
+      bounds: fb0BoundsRef.current,
+      ggufStatus,
+    });
     consoleTurnRef.current = result.nextTurnCount;
     setHwaForge(result.nextForge);
+    if (result.requestedProfileId) {
+      const nextStatus = populateGgufProfile(dualHolonRef.current, result.requestedProfileId);
+      setGgufStatus(nextStatus);
+      bump();
+    }
     setConsoleInput('');
     setDraft('');
     setConsoleMessages((prev) => [
@@ -334,16 +359,17 @@ export default function App() {
         spawnedHwaSymbol: result.spawnedHwaSymbol,
       },
     ]);
-  }, [activeArchetype.code, activePlanet.code, consoleRoleMode, hwaForge]);
+  }, [activeArchetype.code, activePlanet.code, bump, consoleRoleMode, ggufStatus, hwaForge]);
 
   const handleGenerateHwa = useCallback((intent: string, presetId?: string) => {
-    setHwaForge((prev) => generateHwaOnFb0(prev, intent, { presetId }));
+    setHwaForge((prev) => generateHwaOnFb0(prev, intent, { presetId, bounds: fb0BoundsRef.current }));
   }, []);
 
   const handleRecombineTopHwas = useCallback(() => {
     setHwaForge((prev) => {
-      if (prev.hwas.length < 2) return prev;
-      const topTwo = [...prev.hwas].sort((a, b) => b.z - a.z).slice(0, 2);
+      const pool = [...prev.hwas].filter((h) => h.archetype !== 'console_io').sort((a, b) => b.z - a.z);
+      const topTwo = pool.length >= 2 ? pool.slice(0, 2) : [...prev.hwas].sort((a, b) => b.z - a.z).slice(0, 2);
+      if (topTwo.length < 2) return prev;
       return recombineHwas(prev, topTwo[0].id, topTwo[1].id);
     });
   }, []);
@@ -464,17 +490,32 @@ export default function App() {
             messages={consoleMessages}
             roleMode={consoleRoleMode}
             inputValue={consoleInput}
+            onBoundsChange={handleBoundsChange}
             onInputChange={handleConsoleInputChange}
             onSendMessage={handleConsoleSend}
             onSetRoleMode={setConsoleRoleMode}
-            onRepopulateGguf={handleRepopulateGguf}
+            onSelectProfile={handleSelectProfile}
             onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
-            onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
+            onMoveHwa={(id, x, y, b) => setHwaForge((prev) => moveHwa(prev, id, x, y, b))}
+            onResizeHwa={(id, w, h, b) => setHwaForge((prev) => resizeHwa(prev, id, w, h, b))}
+            onToggleMinimizeHwa={(id) => setHwaForge((prev) => toggleHwaMinimized(prev, id))}
+            onEnsureConsoleHwa={(b) => setHwaForge((prev) => ensureConsoleHwa(prev, b))}
             onSetMode={(m: Fb0CompositorMode) => setHwaForge((prev) => setCompositorMode(prev, m))}
-            onTile={() => setHwaForge((prev) => tileHwasOnFb0(prev))}
+            onTile={(b) => setHwaForge((prev) => tileHwasOnFb0(prev, b))}
             onRecombineTop={handleRecombineTopHwas}
             onClearWave={() => setFb0ClearToken((t) => t + 1)}
-            onClearHwas={() => setHwaForge((prev) => clearAllHwas(prev))}
+            onClearHwas={() =>
+              setHwaForge((prev) => {
+                const consoleHwa = prev.hwas.find((h) => h.archetype === 'console_io');
+                if (!consoleHwa) return clearAllHwas(prev);
+                return {
+                  ...prev,
+                  hwas: [consoleHwa],
+                  activeHwaId: consoleHwa.id,
+                  lastEvent: 'Cleared graphical HWAs; TEXT_IO_CONSOLE remains active.',
+                };
+              })
+            }
           />
         </main>
       ) : (
@@ -822,6 +863,7 @@ export default function App() {
                       clearToken={fb0ClearToken}
                       running={running}
                       compact
+                      fitToCanvas
                       hwas={hwaForge.hwas}
                       activeHwaId={hwaForge.activeHwaId}
                       compositorMode={hwaForge.compositorMode}
@@ -903,6 +945,7 @@ export default function App() {
                   weightsQ8Ref={weightsQ8Ref}
                   clearToken={fb0ClearToken}
                   running={running}
+                  fitToCanvas
                   hwas={hwaForge.hwas}
                   activeHwaId={hwaForge.activeHwaId}
                   compositorMode={hwaForge.compositorMode}
