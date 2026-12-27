@@ -1,0 +1,968 @@
+===== SKIPPED_BINARY: ./A_normative/atomic_pack/Makefile =====
+
+===== SKIPPED_BINARY: ./A_normative/atomic_pack/cqnl_atomic_01u.c =====
+
+===== SKIPPED_BINARY: ./A_normative/atomic_pack/cqnl_atomic_01u.cpp =====
+
+===== SKIPPED_BINARY: ./A_normative/atomic_pack/cqnl_atomic_01u.h =====
+
+===== SKIPPED_BINARY: ./A_normative/atomic_pack/cqnl_atomic_barrier.h =====
+
+===== SKIPPED_BINARY: ./A_normative/atomic_pack/main.c =====
+
+===== SKIPPED_BINARY: ./A_normative/atomic_pack/main.cpp =====
+
+===== SKIPPED_BINARY: ./A_normative/bin/_qcnl_load_probe.c =====
+
+===== SKIPPED_BINARY: ./A_normative/bin/qcnl_independent_observer.py =====
+
+===== SKIPPED_BINARY: ./A_normative/conformance/fail/expand.qcnl =====
+
+===== SKIPPED_BINARY: ./A_normative/conformance/fail/unity_scale.qcnl =====
+
+===== SKIPPED_BINARY: ./A_normative/conformance/pass/damp.qcnl =====
+
+===== SKIPPED_BINARY: ./A_normative/conformance/pass/two_scales.qcnl =====
+
+===== SKIPPED_BINARY: ./A_normative/examples/damp.qcnl =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_cad_cqnl_invariant.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_cad_tech_global_invariant.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_cad_tech_roles.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_cad_tech_timeline.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_cira_gnu_mesh.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_covalent_physics_axioms.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_cqnl_only_mesh.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_mcmartin_switch_lut.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_mesdag_carousel.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_panspermia_active.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_panspermia_netcast.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_panspermia_release.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/be100_wieczorek_sieve.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_atomic_01u.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_atomic_barrier.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_bio_carbon.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_cybernetic_pantheon.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_freestanding_rt.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_holon_lattice.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_holon_math.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_intent_morphism.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_mazur_autonomous.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_mode_holon.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_mode_lattice.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_native_organelle_invariants.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_phase_holon.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_q16_native_math.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_quantum_anneal_dissipative.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/cqnl_science_holon_bridge.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/qcnl10.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/qcnl10_oracle_freeze.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/qcnl_banach.h =====
+
+===== SKIPPED_BINARY: ./A_normative/include/qcnl_organelle.h =====
+
+===== SKIPPED_BINARY: ./A_normative/src/conformance_runner.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/cqnl_atomic_01u.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/cqnl_native_organelle_invariants.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/cqnl_q16_native_math.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/qcnl10_core.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/qcnl_organelle.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/qcnlc.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/qcnlvm.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/test_banach_cqnl.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/test_lean_c_oracle_vectors.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/test_part_a_oracle_freeze.c =====
+
+===== SKIPPED_BINARY: ./A_normative/src/test_review_p1.c =====
+
+===== SKIPPED_BINARY: ./A_normative/tests/test_atomic_01u_run.sh =====
+
+===== SKIPPED_BINARY: ./A_normative/tests/test_independent_observer.py =====
+
+===== SKIPPED_BINARY: ./A_normative/tests/test_qco_differential.py =====
+
+===== SKIPPED_BINARY: ./A_normative/tests/test_qco_fuzz.py =====
+
+===== SKIPPED_BINARY: ./A_normative/tests/test_replay_watermark.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/asm/cqnl_mesh_network_tautology.asm =====
+
+===== SKIPPED_BINARY: ./B_toolchain/benchmarks/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/benchmarks/cqnl_bench.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcml-rt/src/c_qcml_rt.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcml-rt/tests/add.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcml-rt/tests/calls.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcml-rt/tests/for_fact.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcml-rt/tests/ifelse.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcml-rt/tests/math_ops.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcml-rt/tests/nested_calls.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcml-rt/tests/while_sum.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c-qcnl1/c_qcnl1_harness.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_beacon_holon.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_beacon_holon.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_c_only.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_c_only.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_c_only_test.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_l1_p1_osi_parity.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_l1_p1_osi_parity.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_l2_l7_p2_p7_parity.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_l2_l7_p2_p7_parity.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_legacy_hop_parity.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_legacy_hop_parity.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_osi_layer_interposers.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_osi_layer_interposers.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_osi_peer_parity.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_phi2_prime_interposer.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_qt6_bare_metal_loop.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_qt6_bare_metal_loop_test.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_qt6_quadbit.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_qt_face.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_qt_normative.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_self_emitter.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_self_emitter_test.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/c_freestanding/cqnl_stator_organelle.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/include/covalent_os.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/include/cqnl_gamma_pacing.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/rtl/rvc_q4_alu.v =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/rtl/rvc_q4_alu_synth.v =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/rtl/rvc_q4_parity.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/rtl/tb_rvc_q4_alu.v =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/rtl/tb_rvc_q4_gls.v =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/src/cos_v9_enclave.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/src/covalent_os_core.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/src/cqnl_gamma_pacing.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/tests/test_covalent_os.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/covalent_os/tests/test_gamma_pacing.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/crosshost/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/crosshost/q16_crosshost_identity.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/crosshost/verify_checksums.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/f-suite/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/f-suite/src/f_cases_stub.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/f-suite/src/f_suite.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/f-suite/src/f_suite_main.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/formal/CqnlMeshNetworkTautology.lean =====
+
+===== SKIPPED_BINARY: ./B_toolchain/formal/CqnlQuadbitCAsmProofs.lean =====
+
+===== SKIPPED_BINARY: ./B_toolchain/hal/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/hal/include/cqnl_hal.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/hal/profiles/cqnl_hal_riscv.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/hal/profiles/cqnl_hal_stm32.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/hal/src/cqnl_hal_core.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/hal/tests/test_hal_loopback.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/holodb/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/holodb/include/cqnl_holodb_mesh.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/holodb/src/cqnl_holodb_mesh.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/holodb/tests/test_holodb_mesh.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/holon_unity/include/cqnl_freestanding_holon_bus.hpp =====
+
+===== SKIPPED_BINARY: ./B_toolchain/holon_unity/include/cqnl_holon_default_net_all.hpp =====
+
+===== SKIPPED_BINARY: ./B_toolchain/holon_unity/include/cqnl_nabu_idc_bwi_universe.hpp =====
+
+===== SKIPPED_BINARY: ./B_toolchain/holon_unity/include/ebbe_panspermic_galactic_amalgam.hpp =====
+
+===== SKIPPED_BINARY: ./B_toolchain/mesh/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/mesh/include/covalent_cvm_kernel.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/mesh/kernel/covalent_cvm_stub.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/mesh/src/mesh_engine.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/mesh/tests/test_mesh_quorum.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/proofs/CovalentContinuum.lean =====
+
+===== SKIPPED_BINARY: ./B_toolchain/proofs/CovalentContinuumClosed.lean =====
+
+===== SKIPPED_BINARY: ./B_toolchain/proofs/CovalentProofSieve.lean =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/include/alpha_ribosome.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/include/alpha_stub.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/alpha_ribosome.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/alpha_stub.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/c_frontend.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/emitters.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/go_frontend.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/java_frontend.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/js_frontend.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/nm.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/py_frontend.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/qcnl_lint.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/qcnl_scale_gate.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/src/rust_frontend.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/add.js =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/add.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/damp_ok.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/expand_bad.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/test_alpha_ribosome.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/test_alpha_stub.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/test_qcnl_scale_gate.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/tests/add.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/tests/calls.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/tests/for_fact.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/tests/ifelse.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/tests/math_ops.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/tests/nested_calls.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-nm/tests/tests/while_sum.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/ci/pre-commit.sh =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/ci/run_gate.sh =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/include/qbit_shm.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/coruntime.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/debugger.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/fat_qbit.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/fuzzy_organelle.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/omni_sieve.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/oracle.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qbit_bundle.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qbit_cli.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qbit_hive_inspector.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qbit_proof.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qbit_proof_admit.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qbit_run.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qbit_shm.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qbit_shm.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qco_emit.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qco_pack.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/qco_sourcemap.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/substrate.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/v9_organelle.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/src/v9_runtime.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/qcml-runtime/tests/test_hive_inspector.py =====
+
+===== SKIPPED_BINARY: ./B_toolchain/quantum_bridge/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/quantum_bridge/include/cqnl_quantum_bridge.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/quantum_bridge/src/cqnl_quantum_bridge.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/quantum_bridge/tests/test_quantum_bridge.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/rtl/cqnl_mesh_network_tautology.v =====
+
+===== SKIPPED_BINARY: ./B_toolchain/rtl/cqnl_quadbit_c_asm_tautology.v =====
+
+===== SKIPPED_BINARY: ./B_toolchain/shim/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/shim/include/cqnl_shim.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/shim/tests/drift_harness.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/shim/tests/test_core_shim_equiv.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/shim/tests/test_core_shim_equiv_linked.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/shim/tests/test_shim.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/simd/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/simd/include/cqnl_simd.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/simd/src/cqnl_simd.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/simd/src/cqnl_simd_avx2.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/simd/tests/test_simd_parity.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/include/cqnl_affine.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/include/cqnl_holodb.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/include/cqnl_i2c.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/include/cqnl_io.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/include/cqnl_residual.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/include/cqnl_sat.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/include/cqnl_stdlib.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/include/cqnl_vec.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/src/cqnl_holodb.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/src/cqnl_i2c.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/src/cqnl_io.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/tests/test_cqnl_affine.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/tests/test_ext_sys.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/tests/test_holodb.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/stdlib/tests/test_min_set.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/Makefile =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/cqnl_simd_neon.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/include/cqnl_runtime.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/include/v9_interposer_bridge.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/include/v9_qcml_native.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/include/v9_tokenizer.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/include/v9_transformer_engine.h =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/src/cqnl_runtime.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/src/v9_interposer_bridge.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/src/v9_qcml_native.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/src/v9_tokenizer.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/src/v9_transformer_engine.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/test_v9_tokenizer.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/tests/test_neon_parity.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/tests/test_personality.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/tests/test_singleton_runtime.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/tests/test_v9_native.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/tests/test_v9_parity.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/tests/test_v9_tokenizer.c =====
+
+===== SKIPPED_BINARY: ./B_toolchain/v9_qcml_native/tools/personality_translate.py =====
+
+===== SKIPPED_BINARY: ./C_organism/atom_be_instance/Makefile =====
+
+===== SKIPPED_BINARY: ./C_organism/atom_be_instance/include/atom_be_instance.h =====
+
+===== SKIPPED_BINARY: ./C_organism/atom_be_instance/src/atom_be_instance.c =====
+
+===== SKIPPED_BINARY: ./C_organism/atom_be_instance/tests/test_atom_be_instance.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cira_governance/Makefile =====
+
+===== SKIPPED_BINARY: ./C_organism/cira_governance/include/cira_governance.h =====
+
+===== SKIPPED_BINARY: ./C_organism/cira_governance/src/cira_governance.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cira_governance/tests/test_cira_governance.c =====
+
+===== SKIPPED_BINARY: ./C_organism/complex_be_instance/Makefile =====
+
+===== SKIPPED_BINARY: ./C_organism/complex_be_instance/include/cqnl_genome_organism.h =====
+
+===== SKIPPED_BINARY: ./C_organism/complex_be_instance/src/cqnl_genome_organism.c =====
+
+===== SKIPPED_BINARY: ./C_organism/complex_be_instance/tests/test_genome_organism.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/Makefile =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/include/cqnl_eusocial_hive.h =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/include/cqnl_hive_mesh.h =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/include/cqnl_hive_regen.h =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/src/cqnl_eusocial_hive.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/src/cqnl_hive_mesh.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/src/cqnl_hive_regen.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/tests/test_eusocial_hive.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/tests/test_hive_mesh.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_eusocial_hive/tests/test_hive_regen.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organ_species/Makefile =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organ_species/include/cqnl_organ_species.h =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organ_species/src/cqnl_organ_species.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organ_species/tests/test_organ_species.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organs/Makefile =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organs/include/cqnl_organs.h =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organs/include/cqnl_organs_interposer.h =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organs/src/cqnl_organs.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organs/src/cqnl_organs_interposer.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_organs/tests/test_organs.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_speciation/Makefile =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_speciation/include/cqnl_speciation.h =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_speciation/src/cqnl_speciation.c =====
+
+===== SKIPPED_BINARY: ./C_organism/cqnl_speciation/tests/test_speciation.c =====
+
+===== SKIPPED_BINARY: ./C_organism/tom_be_swarm/Makefile =====
+
+===== SKIPPED_BINARY: ./C_organism/tom_be_swarm/include/tom_be_superposition.h =====
+
+===== SKIPPED_BINARY: ./C_organism/tom_be_swarm/include/tom_be_swarm.h =====
+
+===== SKIPPED_BINARY: ./C_organism/tom_be_swarm/src/tom_be_superposition.c =====
+
+===== SKIPPED_BINARY: ./C_organism/tom_be_swarm/src/tom_be_swarm.c =====
+
+===== SKIPPED_BINARY: ./C_organism/tom_be_swarm/tests/test_tom_be_superposition.c =====
+
+===== SKIPPED_BINARY: ./C_organism/tom_be_swarm/tests/test_tom_be_swarm.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_e2e_pipeline/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_e2e_pipeline/include/cqnl_e2e_pipeline.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_e2e_pipeline/src/cqnl_e2e_pipeline.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_e2e_pipeline/tests/test_end_to_end_pipeline.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_fuzzy_profile_organelles/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_fuzzy_profile_organelles/include/cqnl_fuzzy_profile_organelles.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_fuzzy_profile_organelles/src/cqnl_fuzzy_profile_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_fuzzy_profile_organelles/tests/test_fuzzy_profile_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_legacy_driver_organelles/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_legacy_driver_organelles/include/cqnl_legacy_driver_organelles.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_legacy_driver_organelles/src/cqnl_legacy_driver_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_legacy_driver_organelles/tests/test_legacy_driver_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_lingua_syntax/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_lingua_syntax/include/cqnl_lingua_syntax.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_lingua_syntax/include/cqnl_wieczorek_lingua_pedagogy.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_lingua_syntax/src/cqnl_lingua_syntax.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_lingua_syntax/src/cqnl_wieczorek_lingua_pedagogy.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_lingua_syntax/tests/test_lingua_syntax.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_lingua_syntax/tests/test_wieczorek_pedagogy.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_mesh_bridge/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_mesh_bridge/include/cqnl_mesh_bridge.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_mesh_bridge/src/cqnl_mesh_bridge.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_mesh_bridge/tests/test_mesh_bridge.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_multimodal_organelles/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_multimodal_organelles/include/cqnl_multimodal_organelles.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_multimodal_organelles/src/cqnl_multimodal_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_multimodal_organelles/tests/test_multimodal_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_net_overlay/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_net_overlay/include/cqnl_net_overlay.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_net_overlay/src/cqnl_net_overlay.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_net_overlay/tests/test_net_overlay.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_net_stack_organelles/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_net_stack_organelles/include/cqnl_net_stack_organelles.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_net_stack_organelles/src/cqnl_net_stack_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_net_stack_organelles/tests/test_net_stack_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_network_organelles/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_network_organelles/include/cqnl_network_organelles.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_network_organelles/src/cqnl_network_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_network_organelles/tests/test_network_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_nic_bypass_organelles/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_nic_bypass_organelles/include/cqnl_nic_bypass_organelles.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_nic_bypass_organelles/src/cqnl_nic_bypass_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_nic_bypass_organelles/src/xdp_cqnl_filter.bpf.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_nic_bypass_organelles/src/xdp_cqnl_loader.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_nic_bypass_organelles/tests/test_nic_bypass_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_omni_polyglot_net/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_omni_polyglot_net/include/cqnl_omni_polyglot_net.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_omni_polyglot_net/src/cqnl_omni_polyglot_net.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_omni_polyglot_net/tests/test_omni_polyglot_net.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_parallel_mesh/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_parallel_mesh/include/cqnl_parallel_mesh.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_parallel_mesh/src/cqnl_parallel_mesh.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_parallel_mesh/tests/test_parallel_mesh.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_part_d/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_part_d/include/cqnl_part_d.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_part_d/src/cqnl_part_d.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_part_d/tests/test_part_d.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_polyglot_organelles/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_polyglot_organelles/include/cqnl_polyglot_organelles.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_polyglot_organelles/src/cqnl_polyglot_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_polyglot_organelles/tests/test_polyglot_organelles.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_raw_pivot/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_raw_pivot/include/cqnl_raw_pivot.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_raw_pivot/src/cqnl_raw_pivot.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_raw_pivot/tests/test_raw_pivot.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_ring0_nm/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_ring0_nm/include/cqnl_ring0_nm.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_ring0_nm/src/cqnl_ring0_nm.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_ring0_nm/tests/test_ring0_nm.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_species_assembler/Makefile =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_species_assembler/include/cqnl_species_assembler.h =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_species_assembler/src/cqnl_species_assembler.c =====
+
+===== SKIPPED_BINARY: ./D_mapping/cqnl_species_assembler/tests/test_species_assembler.c =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_dist_mesh_scale/Makefile =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_dist_mesh_scale/include/cqnl_dist_mesh_scale.h =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_dist_mesh_scale/src/cqnl_dist_mesh_scale.c =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_dist_mesh_scale/tests/test_dist_mesh_scale.c =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_hitl_promotion/Makefile =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_hitl_promotion/include/cqnl_hitl_promotion.h =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_hitl_promotion/src/cqnl_hitl_promotion.c =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_hitl_promotion/tests/test_hitl_promotion.c =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_holodb_page/Makefile =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_holodb_page/include/cqnl_holodb_page.h =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_holodb_page/src/cqnl_holodb_page.c =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_holodb_page/tests/test_holodb_page.c =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_proof_sieve/Makefile =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_proof_sieve/include/cqnl_proof_sieve.h =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_proof_sieve/src/cqnl_proof_sieve.c =====
+
+===== SKIPPED_BINARY: ./E_autopoiesis/cqnl_proof_sieve/tests/test_proof_sieve.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_baremetal_hal/Makefile =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_baremetal_hal/include/cqnl_baremetal_hal.h =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_baremetal_hal/src/cqnl_baremetal_hal.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_baremetal_hal/tests/test_baremetal_hal.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_field_telemetry/Makefile =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_field_telemetry/include/cqnl_field_telemetry.h =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_field_telemetry/src/cqnl_field_telemetry.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_field_telemetry/tests/test_field_telemetry.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_physical_transport/Makefile =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_physical_transport/include/cqnl_physical_transport.h =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_physical_transport/src/cqnl_physical_transport.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_physical_transport/tests/test_physical_transport.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_rtl_generator/Makefile =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_rtl_generator/include/cqnl_rtl_generator.h =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_rtl_generator/src/cqnl_cvm_core.v =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_rtl_generator/src/cqnl_cvm_core_fpga.sv =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_rtl_generator/src/cqnl_rtl_generator.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_rtl_generator/tests/test_rtl_generator.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_sky130_tapeout/Makefile =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_sky130_tapeout/include/cqnl_sky130_tapeout.h =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_sky130_tapeout/src/cqnl_sky130_tapeout.c =====
+
+===== SKIPPED_BINARY: ./F_silicon/cqnl_sky130_tapeout/tests/test_sky130_tapeout.c =====
+
+===== SKIPPED_BINARY: ./G_singularity/cqnl_fractal_holon/Makefile =====
+
+===== SKIPPED_BINARY: ./G_singularity/cqnl_fractal_holon/include/cqnl_fractal_holon.h =====
+
+===== SKIPPED_BINARY: ./G_singularity/cqnl_fractal_holon/src/cqnl_fractal_holon.c =====
+
+===== SKIPPED_BINARY: ./G_singularity/cqnl_fractal_holon/tests/test_fractal_holon.c =====
+
+===== SKIPPED_BINARY: ./G_singularity/cqnl_holon_lineage/Makefile =====
+
+===== SKIPPED_BINARY: ./G_singularity/cqnl_holon_lineage/include/cqnl_holon_lineage.h =====
+
+===== SKIPPED_BINARY: ./G_singularity/cqnl_holon_lineage/src/cqnl_holon_lineage.c =====
+
+===== SKIPPED_BINARY: ./G_singularity/cqnl_holon_lineage/tests/test_holon_lineage.c =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_hyper_attractor/Makefile =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_hyper_attractor/include/cqnl_hyper_attractor.h =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_hyper_attractor/src/cqnl_hyper_attractor.c =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_hyper_attractor/tests/test_hyper_attractor.c =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_rc1_gate/Makefile =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_rc1_gate/include/cqnl_rc1_gate.h =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_rc1_gate/src/cqnl_rc1_gate.c =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_rc1_gate/tests/test_rc1_gate.c =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_swarm_ecology/Makefile =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_swarm_ecology/include/cqnl_swarm_ecology.h =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_swarm_ecology/src/cqnl_swarm_ecology.c =====
+
+===== SKIPPED_BINARY: ./H_ecology/cqnl_swarm_ecology/tests/test_swarm_ecology.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_autopoietic_substrate/Makefile =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_autopoietic_substrate/include/cqnl_autopoietic_substrate.h =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_autopoietic_substrate/src/cqnl_autopoietic_substrate.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_autopoietic_substrate/tests/test_autopoietic_substrate.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_continuum_core/Makefile =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_continuum_core/include/cqnl_continuum_core.h =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_continuum_core/src/cqnl_continuum_core.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_continuum_core/tests/test_continuum_core.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_continuum_translocation/Makefile =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_continuum_translocation/include/cqnl_continuum_translocation.h =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_continuum_translocation/src/cqnl_continuum_translocation.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_continuum_translocation/tests/test_continuum_translocation.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_self_organelle/Makefile =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_self_organelle/include/cqnl_self_organelle.h =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_self_organelle/src/cqnl_self_organelle.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_self_organelle/tests/test_self_organelle.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_v9_continuum_enclave/Makefile =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_v9_continuum_enclave/include/cqnl_v9_continuum_enclave.h =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_v9_continuum_enclave/src/cqnl_v9_continuum_enclave.c =====
+
+===== SKIPPED_BINARY: ./I_continuum/cqnl_v9_continuum_enclave/tests/test_v9_continuum_enclave.c =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_raw_eth_bridge/Makefile =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_raw_eth_bridge/include/cqnl_raw_eth_bridge.h =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_raw_eth_bridge/src/cqnl_raw_eth_bridge.c =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_raw_eth_bridge/tests/test_raw_eth_bridge.c =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_verilator_harness/Makefile =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_verilator_harness/c_golden_cvm.c =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_verilator_harness/c_golden_fpga.c =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_verilator_harness/sim_main.cpp =====
+
+===== SKIPPED_BINARY: ./K_bringup/cqnl_verilator_harness/soft_coemu.c =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_brmp/Makefile =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_brmp/include/cqnl_brmp.h =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_brmp/src/cqnl_brmp.c =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_brmp/tests/test_brmp.c =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_hw_enum_hal/Makefile =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_hw_enum_hal/include/cqnl_hw_enum_hal.h =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_hw_enum_hal/src/cqnl_hw_enum_hal.c =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_hw_enum_hal/tests/test_hw_enum_hal.c =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_nv_paging/Makefile =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_nv_paging/include/cqnl_nv_paging.h =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_nv_paging/src/cqnl_nv_paging.c =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_nv_paging/tests/test_nv_paging.c =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_smp_sync/Makefile =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_smp_sync/include/cqnl_smp_sync.h =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_smp_sync/src/cqnl_smp_sync.c =====
+
+===== SKIPPED_BINARY: ./L_mesh/cqnl_smp_sync/tests/test_smp_sync.c =====
+
+===== SKIPPED_BINARY: ./M_distro/cqnl_distro_init/Makefile =====
+
+===== SKIPPED_BINARY: ./M_distro/cqnl_distro_init/include/cqnl_distro_init.h =====
+
+===== SKIPPED_BINARY: ./M_distro/cqnl_distro_init/src/cqnl_distro_init.c =====
+
+===== SKIPPED_BINARY: ./M_distro/cqnl_distro_init/tests/test_distro_init.c =====
+
+===== SKIPPED_BINARY: ./N_bsp/cqnl_riscv_bsp/Makefile =====
+
+===== SKIPPED_BINARY: ./N_bsp/cqnl_riscv_bsp/include/cqnl_riscv_bsp.h =====
+
+===== SKIPPED_BINARY: ./N_bsp/cqnl_riscv_bsp/src/cqnl_riscv_bsp.c =====
+
+===== SKIPPED_BINARY: ./N_bsp/cqnl_riscv_bsp/src/crt0.s =====
+
+===== SKIPPED_BINARY: ./N_bsp/cqnl_riscv_bsp/src/libmin.c =====
+
+===== SKIPPED_BINARY: ./N_bsp/cqnl_riscv_bsp/tests/test_riscv_bsp_host.c =====
+
+===== SKIPPED_BINARY: ./N_release/cqnl_rc1_manifest/Makefile =====
+
+===== SKIPPED_BINARY: ./N_release/cqnl_rc1_manifest/include/cqnl_rc1_manifest.h =====
+
+===== SKIPPED_BINARY: ./N_release/cqnl_rc1_manifest/src/cqnl_rc1_manifest.c =====
+
+===== SKIPPED_BINARY: ./N_release/cqnl_rc1_manifest/tests/test_rc1_manifest.c =====
+
+===== SKIPPED_BINARY: ./Z_ide/src/cogen_ebbe_human.py =====
+
+===== SKIPPED_BINARY: ./Z_ide/src/z_ide_launch.py =====
+

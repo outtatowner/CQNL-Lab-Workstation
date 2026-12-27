@@ -44,11 +44,28 @@ import {
 import { VizCanvas } from './components/VizCanvas';
 import { TriadFaceCanvas } from './components/TriadFaceCanvas';
 import { Fb0Canvas } from './components/Fb0Canvas';
+import { Fb0HwaForgePanel } from './components/Fb0HwaForgePanel';
+import {
+  createInitialHwaForgeState,
+  generateHwaOnFb0,
+  recombineHwas,
+  stepHwaForge,
+  focusHwa,
+  moveHwa,
+  toggleHwaVisibility,
+  toggleHwaMinimized,
+  removeHwa,
+  tileHwasOnFb0,
+  clearAllHwas,
+  setCompositorMode,
+  Fb0CompositorMode,
+} from './engine/fb0HwaForge';
 import { StandingWavePanel } from './components/StandingWavePanel';
 import { HolonNetworkView } from './components/HolonNetworkView';
 import { CapabilitiesView } from './components/CapabilitiesView';
 import { ArchitectureView } from './components/ArchitectureView';
 import { Be100View } from './components/Be100View';
+import { FourDosQtView } from './components/FourDosQtView';
 import {
   Pause,
   Play,
@@ -61,9 +78,10 @@ import {
   Zap,
   Flame,
   Grid,
+  ArrowRight,
 } from 'lucide-react';
 
-type ActiveTab = 'workstation' | 'wave' | 'network' | 'be100' | 'capabilities' | 'architecture';
+type ActiveTab = 'workstation' | 'wave' | 'network' | 'be100' | 'fourdos' | 'capabilities' | 'architecture';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('workstation');
@@ -88,6 +106,8 @@ export default function App() {
   const quantaRef = useRef(createQuanta7());
 
   const [capabilities, setCapabilities] = useState(() => createCapabilities());
+  const [hwaForge, setHwaForge] = useState(() => createInitialHwaForgeState());
+  const [quickHwaIntent, setQuickHwaIntent] = useState<string>('');
   const [, setVersion] = useState(0);
   const [hud, setHud] = useState({
     tickN: 0,
@@ -137,6 +157,7 @@ export default function App() {
 
       if (wave.tickN % 4 === 0) {
         setCapabilities((prev) => tickCapabilities(prev, wave.coherenceQ16));
+        setHwaForge((prev) => stepHwaForge(prev, wave.peakEnvQ16));
       }
     }, 64);
 
@@ -206,6 +227,8 @@ export default function App() {
     netBusRef.current.reset();
     quantaRef.current = createQuanta7();
     setCapabilities(createCapabilities());
+    setHwaForge(createInitialHwaForgeState());
+    setQuickHwaIntent('');
     setHistory([]);
     setDraft('');
     setMode('mode_i');
@@ -216,6 +239,26 @@ export default function App() {
     setFb0ClearToken((t) => t + 1);
     setVersion((v) => v + 1);
   }, []);
+
+  const handleGenerateHwa = useCallback((intent: string, presetId?: string) => {
+    setHwaForge((prev) => generateHwaOnFb0(prev, intent, { presetId }));
+  }, []);
+
+  const handleRecombineTopHwas = useCallback(() => {
+    setHwaForge((prev) => {
+      if (prev.hwas.length < 2) return prev;
+      const topTwo = [...prev.hwas].sort((a, b) => b.z - a.z).slice(0, 2);
+      return recombineHwas(prev, topTwo[0].id, topTwo[1].id);
+    });
+  }, []);
+
+  const handleQuickHwaSubmit = useCallback((e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = quickHwaIntent.trim();
+    if (!cleaned) return;
+    handleGenerateHwa(cleaned);
+    setQuickHwaIntent('');
+  }, [quickHwaIntent, handleGenerateHwa]);
 
   const handleArioch = (key: AriochTemporalKey) => {
     setAriochKey(key);
@@ -233,6 +276,7 @@ export default function App() {
     { id: 'wave', label: 'Standing Wave' },
     { id: 'network', label: 'Holon Net' },
     { id: 'be100', label: 'BE-1.0.0' },
+    { id: 'fourdos', label: '4dOS' },
     { id: 'capabilities', label: 'Capabilities' },
     { id: 'architecture', label: 'Architecture' },
   ];
@@ -622,11 +666,13 @@ export default function App() {
                   </dl>
                 </section>
 
-                <section className="bg-[#0d111a] border border-slate-800 rounded-md p-4">
-                  <div className="flex items-center justify-between mb-2.5">
+                <section className="bg-[#0d111a] border border-slate-800 rounded-md p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
                       <h2 className="text-sm font-semibold text-slate-100">/dev/fb0 Scratchpad</h2>
-                      <p className="text-[11px] font-mono text-slate-400">384×384 · 8×8 wave patches</p>
+                      <p className="text-[11px] font-mono text-slate-400">
+                        384×384 · {hwaForge.hwas.length} HWA{hwaForge.hwas.length === 1 ? '' : 's'} mounted
+                      </p>
                     </div>
                     <button
                       type="button"
@@ -645,8 +691,41 @@ export default function App() {
                       clearToken={fb0ClearToken}
                       running={running}
                       compact
+                      hwas={hwaForge.hwas}
+                      activeHwaId={hwaForge.activeHwaId}
+                      compositorMode={hwaForge.compositorMode}
+                      onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
+                      onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
                     />
                   </div>
+                  <form onSubmit={handleQuickHwaSubmit} className="flex items-center gap-1.5">
+                    <label htmlFor="quick-hwa-input" className="sr-only">
+                      Quick generate HWA on /dev/fb0
+                    </label>
+                    <input
+                      id="quick-hwa-input"
+                      type="text"
+                      value={quickHwaIntent}
+                      onChange={(e) => setQuickHwaIntent(e.target.value)}
+                      placeholder="Spawn HWA (paint, mario, grid)…"
+                      className="flex-1 min-w-0 bg-[#070a12] border border-slate-700 rounded-sm px-2 py-1.5 text-[11px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm text-[11px] font-medium bg-cyan-500 text-slate-950 hover:bg-cyan-400 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" aria-hidden="true" />
+                      <span>HWA</span>
+                    </button>
+                  </form>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('wave')}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-sm text-[11px] font-mono border border-slate-800 bg-[#070a12] text-cyan-300 hover:border-cyan-500/60 cursor-pointer"
+                  >
+                    <span>Open HWA /dev/fb0 Forge</span>
+                    <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                  </button>
                 </section>
               </aside>
             </div>
@@ -654,44 +733,69 @@ export default function App() {
         )}
 
         {activeTab === 'wave' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-7">
-              <StandingWavePanel
-                waveRef={waveRef}
-                draft={draft}
-                onDraftChange={handleDraftChange}
-                onSend={handleSend}
-                onSpeak={triggerFormantPulse}
-                history={history}
-                peakEnvQ16={hud.peakEnvQ16}
-                coherenceQ16={hud.coherenceQ16}
-                atomHash={hud.atomHash}
-                phaseLocked={hud.phaseLocked}
-                expanded
-              />
-            </div>
-            <div className="lg:col-span-5 bg-[#0d111a] border border-slate-800 rounded-md p-5 flex flex-col items-center gap-3">
-              <div className="w-full flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-100">/dev/fb0 Multimodal Accumulator</h2>
-                  <p className="text-xs font-mono text-slate-400">ebbe_fb 0x9E3C · 64 spatial patches</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFb0ClearToken((t) => t + 1)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
-                >
-                  <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Clear</span>
-                </button>
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-7">
+                <StandingWavePanel
+                  waveRef={waveRef}
+                  draft={draft}
+                  onDraftChange={handleDraftChange}
+                  onSend={handleSend}
+                  onSpeak={triggerFormantPulse}
+                  history={history}
+                  peakEnvQ16={hud.peakEnvQ16}
+                  coherenceQ16={hud.coherenceQ16}
+                  atomHash={hud.atomHash}
+                  phaseLocked={hud.phaseLocked}
+                  expanded
+                />
               </div>
-              <Fb0Canvas
-                waveRef={waveRef}
-                weightsQ8Ref={weightsQ8Ref}
-                clearToken={fb0ClearToken}
-                running={running}
-              />
+              <div className="lg:col-span-5 bg-[#0d111a] border border-slate-800 rounded-md p-5 flex flex-col items-center gap-3">
+                <div className="w-full flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-100">/dev/fb0 Multimodal Accumulator</h2>
+                    <p className="text-xs font-mono text-slate-400">
+                      ebbe_fb 0x9E3C · {hwaForge.hwas.length} active HWA{hwaForge.hwas.length === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFb0ClearToken((t) => t + 1)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Clear Wave</span>
+                  </button>
+                </div>
+                <Fb0Canvas
+                  waveRef={waveRef}
+                  weightsQ8Ref={weightsQ8Ref}
+                  clearToken={fb0ClearToken}
+                  running={running}
+                  hwas={hwaForge.hwas}
+                  activeHwaId={hwaForge.activeHwaId}
+                  compositorMode={hwaForge.compositorMode}
+                  onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
+                  onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
+                />
+                <p className="text-[11px] font-mono text-slate-500 text-center">
+                  Click any HWA to focus · Drag title bars to reposition inside /dev/fb0
+                </p>
+              </div>
             </div>
+
+            <Fb0HwaForgePanel
+              forge={hwaForge}
+              onGenerate={handleGenerateHwa}
+              onFocus={(id) => setHwaForge((prev) => focusHwa(prev, id))}
+              onToggleVisible={(id) => setHwaForge((prev) => toggleHwaVisibility(prev, id))}
+              onToggleMinimize={(id) => setHwaForge((prev) => toggleHwaMinimized(prev, id))}
+              onRemove={(id) => setHwaForge((prev) => removeHwa(prev, id))}
+              onTile={() => setHwaForge((prev) => tileHwasOnFb0(prev))}
+              onRecombineTop={handleRecombineTopHwas}
+              onClearAll={() => setHwaForge((prev) => clearAllHwas(prev))}
+              onSetMode={(m: Fb0CompositorMode) => setHwaForge((prev) => setCompositorMode(prev, m))}
+            />
           </div>
         )}
 
@@ -700,6 +804,8 @@ export default function App() {
         )}
 
         {activeTab === 'be100' && <Be100View />}
+
+        {activeTab === 'fourdos' && <FourDosQtView />}
 
         {activeTab === 'capabilities' && (
           <CapabilitiesView
