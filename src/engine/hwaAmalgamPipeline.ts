@@ -137,6 +137,10 @@ export interface ProfessorRubric {
   humanLangHex64: string;
   verifiedQualiaCount: number;
   verifiedIoChannels: string[];
+  formalSpecSeal64: string;
+  baseDefDigest64: string;
+  externalDefinitionsCount: number;
+  congruenceScore01: number;
   inHandoff64: bigint;
   handoff64: bigint;
 }
@@ -151,6 +155,10 @@ export interface EngineerBuildArtifact {
   chainVerified: boolean;
   energyQ16: number;
   qualiaEnergyBiasQ16: number;
+  formalSpecSeal64: string;
+  baseDefDigest64: string;
+  externalDefinitionsCount: number;
+  congruenceScore01: number;
   inHandoff64: bigint;
   handoff64: bigint;
 }
@@ -398,6 +406,10 @@ export function serializeProfessorArtifact(
       humanLangHex64: rubric.humanLangHex64,
       verifiedQualiaCount: rubric.verifiedQualiaCount,
       verifiedIoChannels: rubric.verifiedIoChannels,
+      formalSpecSeal64: rubric.formalSpecSeal64,
+      baseDefDigest64: rubric.baseDefDigest64,
+      externalDefinitionsCount: rubric.externalDefinitionsCount,
+      congruenceScore01: rubric.congruenceScore01,
       checks: rubric.checks,
       approvedDepth3: {
         minDepth: rubric.approvedDepth3.minDepth,
@@ -688,10 +700,17 @@ export function runProfessorStep(
       detail: `predicates=${brief.humanLanguage.logical.predicates.length}, rules=${brief.humanLanguage.logical.rules.length}, qualia=${dossier.qualiaBindings.length}`,
     },
     {
+      name: 'formal_spec_congruent',
+      passed:
+        dossier.formalSpec.baseNilDefinitions.length > 0 &&
+        dossier.formalSpec.congruentWholeVerified,
+      detail: `${dossier.formalSpec.specId} · ${dossier.formalSpec.baseNilDefinitions.length} base () def(s) (${dossier.formalSpec.externalSourceCount} ext/${dossier.formalSpec.fallbackCount} fallback) · congruence=${Math.round(dossier.formalSpec.congruenceScore01 * 100)}%`,
+    },
+    {
       name: 'handoff_chain_match',
       passed: handoffMatch,
       detail: handoffMatch
-        ? `Diplomat→Researcher→Professor aligned (${brief.humanLanguage.humanLangHex64})`
+        ? `Diplomat→Researcher→Professor aligned (${brief.humanLanguage.humanLangHex64} · spec=${dossier.formalSpec.specSeal64.slice(0, 10)})`
         : `Handoff mismatch: in=${formatHex64(dossier.inHandoff64)} vs dip=${formatHex64(brief.handoff64)}`,
     },
     {
@@ -702,11 +721,15 @@ export function runProfessorStep(
   ];
 
   const allPassed = checks.every((c) => c.passed);
-  const formalTheorem = `∀e∈L3(Q<T>): slot(e)∈L1(${approvedDepth3.structure.kind}) ∧ states(e)⊆L2(FSM) ∧ depth(HWA)≥3`;
+  const formalTheorem = `∀e∈L3(Q<T>): slot(e)∈L1(${approvedDepth3.structure.kind}) ∧ states(e)⊆L2(FSM) ∧ depth(HWA)≥3 ∧ ()→whole`;
 
   const handoff64 = cons64(
     dossier.handoff64,
-    cons64(approvedDepth3.depth3Seal64, BigInt(allPassed ? 0x1f : 0), TAG_PIPE_PRF),
+    cons64(
+      approvedDepth3.depth3Seal64,
+      fnv1a64Str(`${dossier.formalSpec.specSeal64}|${dossier.formalSpec.baseDefDigest64}|${allPassed ? '1F' : '00'}`, BigInt(TAG_PIPE_PRF)),
+      TAG_PIPE_PRF
+    ),
     TAG_PIPE_PRF
   );
 
@@ -721,6 +744,10 @@ export function runProfessorStep(
     humanLangHex64: dossier.humanLangHex64,
     verifiedQualiaCount: dossier.qualiaBindings.length,
     verifiedIoChannels: [...dossier.ioChannels],
+    formalSpecSeal64: dossier.formalSpec.specSeal64,
+    baseDefDigest64: dossier.formalSpec.baseDefDigest64,
+    externalDefinitionsCount: dossier.formalSpec.externalSourceCount,
+    congruenceScore01: dossier.formalSpec.congruenceScore01,
     inHandoff64: dossier.handoff64,
     handoff64,
   };
@@ -758,7 +785,9 @@ export function runEngineerBuildStep(
 
   const engHandoff64 = cons64(
     rubric.handoff64,
-    fnv1a64Str(`${symbolName}|${customWeightsQ8[0]}|${rubric.approvedDepth3.depth3Seal64}`),
+    fnv1a64Str(
+      `${symbolName}|${customWeightsQ8[0]}|${rubric.approvedDepth3.depth3Seal64}|${dossier.formalSpec.specSeal64}|${dossier.formalSpec.baseDefDigest64}`
+    ),
     TAG_PIPE_ENG
   );
   const pipelineDigest64 = cons64(
@@ -821,8 +850,8 @@ export function runEngineerBuildStep(
       step: 4,
       role: 'engineer',
       title: 'Amalgam Assembly',
-      summary: `Built ${symbolName} (${primaryQualium?.accentHex ?? '#22d3ee'}, motion=${primaryQualium?.motionRate.toFixed(2) ?? '1.00'}×, bias=${primaryQualium?.energyBiasQ16 ?? 0} Q16) + 5 emitters`,
-      artifactTag: 'C++/HPP/TS/ASM/LISP',
+      summary: `Built ${symbolName} from ${dossier.formalSpec.specId} (${dossier.formalSpec.externalSourceCount} ext/${dossier.formalSpec.fallbackCount} fallback () defs · ${primaryQualium?.accentHex ?? '#22d3ee'}) + 5 emitters`,
+      artifactTag: `C++/HPP/TS/ASM/LISP · ${dossier.formalSpec.specSeal64.slice(0, 10)}`,
       inHandoffHex64: formatHex64(rubric.handoff64),
       handoffHex64: formatHex64(engHandoff64),
       chainVerified,
@@ -837,6 +866,24 @@ export function runEngineerBuildStep(
     facets: [...brief.facets],
     pipelineDigest64,
     allPassed: chainVerified,
+    formalSpec: {
+      specId: dossier.formalSpec.specId,
+      equation: dossier.formalSpec.equation,
+      specSeal64: dossier.formalSpec.specSeal64,
+      baseDefDigest64: dossier.formalSpec.baseDefDigest64,
+      congruenceScore01: dossier.formalSpec.congruenceScore01,
+      congruentWholeVerified: dossier.formalSpec.congruentWholeVerified,
+      externalSourceCount: dossier.formalSpec.externalSourceCount,
+      fallbackCount: dossier.formalSpec.fallbackCount,
+      resolvedWholeSummary: dossier.formalSpec.resolvedWholeSummary,
+      baseNilDefinitions: dossier.formalSpec.baseNilDefinitions.map((d) => ({
+        term: d.term,
+        nilAtom: d.nilAtom,
+        source: d.source,
+        definition: d.definition,
+        ...(d.sourceUrl ? { sourceUrl: d.sourceUrl } : {}),
+      })),
+    },
     steps: [
       ...provisionalSteps,
       {
@@ -921,6 +968,10 @@ export function runEngineerBuildStep(
     chainVerified,
     energyQ16: hwa.energyQ16,
     qualiaEnergyBiasQ16: primaryQualium?.energyBiasQ16 ?? 0,
+    formalSpecSeal64: dossier.formalSpec.specSeal64,
+    baseDefDigest64: dossier.formalSpec.baseDefDigest64,
+    externalDefinitionsCount: dossier.formalSpec.externalSourceCount,
+    congruenceScore01: dossier.formalSpec.congruenceScore01,
     inHandoff64: rubric.handoff64,
     handoff64: engHandoff64,
   };

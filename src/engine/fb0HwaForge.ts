@@ -689,6 +689,25 @@ export interface HwaAmalgamStepSummary {
   passed: boolean;
 }
 
+export interface HwaAmalgamFormalSpecMeta {
+  specId: string;
+  equation: string;
+  specSeal64: string;
+  baseDefDigest64: string;
+  congruenceScore01: number;
+  congruentWholeVerified: boolean;
+  externalSourceCount: number;
+  fallbackCount: number;
+  resolvedWholeSummary: string;
+  baseNilDefinitions: Array<{
+    term: string;
+    nilAtom: string;
+    source: string;
+    definition: string;
+    sourceUrl?: string;
+  }>;
+}
+
 export interface HwaAmalgamTrace {
   specId: string;
   rawSpec: string;
@@ -696,6 +715,7 @@ export interface HwaAmalgamTrace {
   facets: HwaArchetype[];
   pipelineDigest64: bigint;
   allPassed: boolean;
+  formalSpec?: HwaAmalgamFormalSpecMeta;
   steps: HwaAmalgamStepSummary[];
 }
 
@@ -2234,7 +2254,7 @@ export function classifyHwaArchetype(intent: string): {
     { keys: ['encyclopedia', 'handbook', 'manual', 'teaching matrix', 'study guide', 'documentation', 'docs', 'guide'], presetId: 'encyclopedia' },
     { keys: ['tic-tac-toe', 'tic tac toe', 'tictactoe', 'noughts', 'crosses', 'xo game'], presetId: 'tic_tac_toe' },
     { keys: ['paint', 'brush', 'draw', 'sketch', 'canvas', 'mspaint'], presetId: 'paint' },
-    { keys: ['mario', 'platform', 'game', 'sprite', 'jump', 'level', 'arcade'], presetId: 'platformer' },
+    { keys: ['mario', 'platform', 'platformer', 'sprite', 'jump', 'level', 'arcade', 'side-scroll'], presetId: 'platformer' },
     { keys: ['graph', 'calc', 'plot', 'sine', 'chart', 'equation', 'math'], presetId: 'graph_calc' },
     { keys: ['html', 'markup', 'dom', 'css', 'web', 'tag'], presetId: 'html_markup' },
     { keys: ['text', 'editor', 'code', 'note', 'notepad', 'buffer'], presetId: 'text_editor' },
@@ -2330,12 +2350,26 @@ export function buildHwaSourceCpp(meta: {
   const traceBlock = meta.amalgamTrace
     ? meta.amalgamTrace.steps.map((st) => `//   step ${st.step} [${st.role.toUpperCase()}] ${st.title}: ${st.artifactTag}`).join('\n')
     : '//   direct synthesis (strict min_depth = 3 enforced)';
+  const formalSpec = meta.amalgamTrace?.formalSpec;
+  const formalSpecSealHex = formalSpec ? formalSpec.specSeal64 : '0x0000000000000000';
+  const baseDefDigestHex = formalSpec ? formalSpec.baseDefDigest64 : '0x0000000000000000';
+  const formalSpecBlock = formalSpec
+    ? [
+        `// Formal HWA Spec: ${formalSpec.specId} · ${formalSpec.equation}`,
+        `//   congruence=${Math.round(formalSpec.congruenceScore01 * 100)}% (${formalSpec.congruentWholeVerified ? 'WHOLE OK' : 'PARTIAL'}) · external=${formalSpec.externalSourceCount} · fallback=${formalSpec.fallbackCount}`,
+        ...formalSpec.baseNilDefinitions.map(
+          (d) => `//   base () ${d.nilAtom} [${d.source}] ${d.term}: ${d.definition.replace(/\s+/g, ' ').slice(0, 120)}`
+        ),
+        `//   ${formalSpec.resolvedWholeSummary.replace(/\s+/g, ' ')}`,
+      ].join('\n')
+    : '// Formal HWA Spec: direct synthesis (no external research dossier attached)';
   const hlBlock = meta.humanLanguage
     ? `// Human Language := (logical && qualia) | qualia := definable (${meta.humanLanguage.humanLangHex64})\n//   logical: ${meta.humanLanguage.logicalSubject} · predicates=[${meta.humanLanguage.logicalPredicates.join(', ')}]\n//   qualia:  ${meta.humanLanguage.qualia.map((q) => `${q.id}(${q.definition})`).join(' | ')}`
     : '// Human Language := (logical && qualia) | qualia := definable';
   return `// ${meta.symbolName}.cpp — freestanding Q16.16/BAN3 HWA organ
 // Generated for /dev/fb0 (ebbe_fb 0x9E3C) · ${holonLabel}
 ${hlBlock}
+${formalSpecBlock}
 // Strict min_depth = 3: L1 ${d3Struct} | L2 FSM [${d3States}] | L3 Q<T> elements
 ${d3Elements}
 // Pipeline (Diplomat -> Researcher -> Professor -> Engineer -> Amalgam):
@@ -2363,6 +2397,8 @@ static constexpr uint64_t DATUM_LISP_64  = ${lispTailHex}ULL; // (. LISP ())
 static constexpr uint64_t RING_PAIR_64   = ${ringHex}ULL; // (. HWA HWA[])
 static constexpr uint64_t IO_WIRE_64     = ${ioWireHex}ULL; // externals <-> internals
 static constexpr uint64_t DUAL_BIND_64   = ${dualHex}ULL; // ring && (. ASM (. LISP ())) as ()
+static constexpr uint64_t FORMAL_SPEC_SEAL_64 = ${formalSpecSealHex}ULL; // Researcher formal spec seal
+static constexpr uint64_t BASE_DEF_DIGEST_64  = ${baseDefDigestHex}ULL; // Grounded () base definitions
 
 static inline int32_t ban3_clamp_q16(int32_t v) {
     if (v >  BAN3_LIMIT_Q16) return  BAN3_LIMIT_Q16;

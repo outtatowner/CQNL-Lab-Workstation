@@ -6,7 +6,10 @@ import {
   extractPromptBaseTerms,
   fetchExternalBaseDefinitions,
 } from './externalBaseDefinitions';
-import { createInitialHwaForgeState } from './fb0HwaForge';
+import {
+  classifyHwaArchetype,
+  createInitialHwaForgeState,
+} from './fb0HwaForge';
 import {
   advanceAmalgamPipelineStepAsync,
   createAmalgamPipelineSession,
@@ -17,7 +20,11 @@ import {
   runResearcherStepAsync,
   serializeResearcherArtifact,
 } from './hwaAmalgamPipeline';
-import { processFb0ConsoleInput } from './minGgufSet';
+import {
+  processFb0ConsoleInput,
+  processFb0ConsoleInputAsync,
+  willRunAsyncConsoleResearch,
+} from './minGgufSet';
 
 test('extractPromptBaseTerms prioritizes facet/subject terms and strips stop words', () => {
   const terms = extractPromptBaseTerms(
@@ -202,9 +209,82 @@ test('sync and async amalgam pipelines produce formal HWA spec and congruent () 
   assert.ok((s2.session.researcher?.formalSpec.externalSourceCount ?? 0) >= 1);
 });
 
-test('/research console command queues async external () base-definition lookup', () => {
+test('processFb0ConsoleInputAsync executes unbroken D→R(external)→P→E→Amalgam chain with zero forks', async () => {
+  clearExternalBaseDefinitionCache();
   const forge = createInitialHwaForgeState();
-  const res = processFb0ConsoleInput('/research graphing calculator', 'auto', forge, 0);
-  assert.equal(res.speaker, 'researcher');
-  assert.equal(res.requestedResearchPrompt, 'graphing calculator');
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('action=opensearch')) {
+      return new Response(
+        JSON.stringify([
+          'Pong',
+          ['Pong'],
+          ['Classic table tennis video game'],
+          ['https://en.wikipedia.org/wiki/Pong'],
+        ]),
+        { status: 200 }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        title: 'Pong',
+        extract: 'Pong is a 1972 table tennis sports video game featuring two paddles and a bouncing ball.',
+        content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Pong' } },
+      }),
+      { status: 200 }
+    );
+  };
+
+  assert.equal(willRunAsyncConsoleResearch('lets make a game of ping pong', 'auto'), true);
+  assert.equal(willRunAsyncConsoleResearch('/help', 'auto'), false);
+
+  const built = await processFb0ConsoleInputAsync('lets make a game of ping pong', 'auto', forge, 0, {
+    fetchImpl: mockFetch,
+  });
+
+  assert.ok(built.pipelineSteps && built.pipelineSteps.length === 3);
+  const [dipStep, resStep, profStep] = built.pipelineSteps!;
+  assert.equal(built.chainVerified, true);
+  assert.equal(resStep.stepHandoffIn, dipStep.stepHandoffOut, 'Diplomat out must equal Researcher in');
+  assert.equal(profStep.stepHandoffIn, resStep.stepHandoffOut, 'Researcher (external) out must equal Professor in');
+  assert.equal(built.stepHandoffIn, profStep.stepHandoffOut, 'Professor out must equal Engineer in');
+
+  const resJson = JSON.parse(resStep.emittedCode!) as {
+    formalSpec: { specSeal64: string; baseDefDigest64: string; externalSourceCount: number };
+  };
+  const profJson = JSON.parse(profStep.emittedCode!) as {
+    formalSpecSeal64: string;
+    externalDefinitionsCount: number;
+    checks: Array<{ name: string; passed: boolean }>;
+  };
+  assert.ok(resJson.formalSpec.externalSourceCount >= 1);
+  assert.equal(profJson.formalSpecSeal64, resJson.formalSpec.specSeal64, 'Professor must consume exact external Researcher specSeal64');
+  assert.equal(profJson.externalDefinitionsCount, resJson.formalSpec.externalSourceCount);
+  assert.ok(profJson.checks.some((c) => c.name === 'formal_spec_congruent' && c.passed));
+  assert.ok(built.emittedCode?.includes(`FORMAL_SPEC_SEAL_64 = ${resJson.formalSpec.specSeal64}ULL`));
+  assert.ok(built.emittedCode?.includes(`BASE_DEF_DIGEST_64  = ${resJson.formalSpec.baseDefDigest64}ULL`));
+  assert.equal(built.nextLastSpecContext, 'ping pong');
+  assert.notEqual(classifyHwaArchetype('game').archetype, 'platformer', 'bare "game" must not force Mario platformer');
+
+  // Standalone /research followed by bare "generate the game" stays on the researched concept
+  const researched = await processFb0ConsoleInputAsync('/research ping pong', 'auto', forge, 0, {
+    fetchImpl: mockFetch,
+  });
+  assert.equal(researched.speaker, 'researcher');
+  assert.equal(researched.nextLastSpecContext, 'ping pong');
+  assert.deepEqual(researched.nextSpecHistory, ['ping pong']);
+
+  const followUp = await processFb0ConsoleInputAsync('generate the game', 'auto', researched.nextForge, 1, {
+    specHistory: researched.nextSpecHistory,
+    lastSpecContext: researched.nextLastSpecContext,
+    fetchImpl: mockFetch,
+  });
+  assert.ok(followUp.spawnedHwaSymbol?.includes('PING_PONG'));
+  assert.equal(followUp.chainVerified, true);
+  assert.ok(!followUp.spawnedHwaSymbol?.includes('MARIO'));
+
+  // Sync path still remains deterministic and unbroken
+  const syncRes = processFb0ConsoleInput('/research graphing calculator', 'auto', forge, 0);
+  assert.equal(syncRes.speaker, 'researcher');
+  assert.equal(syncRes.requestedResearchPrompt, 'graphing calculator');
 });

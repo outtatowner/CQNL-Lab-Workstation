@@ -77,16 +77,18 @@ import {
   runDiplomatStep,
   runHwaAmalgamPipeline,
   runResearcherStepAsync,
-  serializeResearcherArtifact,
 } from './engine/hwaAmalgamPipeline';
 import { parseHumanLanguageSpec } from './engine/humanLanguageSpec';
 import {
   ConsoleMessage,
   ConsoleRoleMode,
   GgufProfileId,
+  ProcessConsoleResult,
   createInitialConsoleMessages,
   populateGgufProfile,
   processFb0ConsoleInput,
+  processFb0ConsoleInputAsync,
+  willRunAsyncConsoleResearch,
 } from './engine/minGgufSet';
 import { Fb0ConsoleLanding } from './components/Fb0ConsoleLanding';
 import { StandingWavePanel } from './components/StandingWavePanel';
@@ -161,6 +163,9 @@ export default function App() {
   const [consoleRoleMode, setConsoleRoleMode] = useState<ConsoleRoleMode>('auto');
   const [consoleInput, setConsoleInput] = useState<string>('');
   const [pendingSpecTurns, setPendingSpecTurns] = useState<string[]>([]);
+  const lastSpecContextRef = useRef<string | undefined>(undefined);
+  const hwaForgeRef = useRef(hwaForge);
+  hwaForgeRef.current = hwaForge;
   const consoleTurnRef = useRef<number>(0);
   const [quickHwaIntent, setQuickHwaIntent] = useState<string>('');
   const [, setVersion] = useState(0);
@@ -436,83 +441,72 @@ export default function App() {
       phaseLocked: true,
     }));
 
-    const result = processFb0ConsoleInput(trimmed, consoleRoleMode, hwaForge, consoleTurnRef.current, {
-      bounds: fb0BoundsRef.current,
-      ggufStatus,
-      specHistory: pendingSpecTurns,
-    });
-    consoleTurnRef.current = result.nextTurnCount;
-    const wiredForge = (() => {
-      let next = result.nextForge;
-      const evtType = result.spawnedHwaSymbol ? 'pipeline_emit' : 'query';
-      const summary = result.spawnedHwaSymbol
-        ? `built ${result.spawnedHwaSymbol}`
-        : `${result.speaker}: ${result.reply.slice(0, 24)}`;
-      const consoleHwa = next.hwas.find((h) => h.archetype === 'console_io');
-      if (consoleHwa) {
-        next = dispatchHwaIoEvent(next, consoleHwa.id, { type: evtType, text: summary }, fb0BoundsRef.current).state;
+    const commitConsoleResult = (result: ProcessConsoleResult, replaceId?: string) => {
+      const doneStamp = new Date().toTimeString().slice(0, 8);
+      consoleTurnRef.current = result.nextTurnCount;
+      const wiredForge = (() => {
+        let next = result.nextForge;
+        const evtType = result.spawnedHwaSymbol ? 'pipeline_emit' : 'query';
+        const summary = result.spawnedHwaSymbol
+          ? `built ${result.spawnedHwaSymbol}`
+          : `${result.speaker}: ${result.reply.slice(0, 24)}`;
+        const consoleHwa = next.hwas.find((h) => h.archetype === 'console_io');
+        if (consoleHwa) {
+          next = dispatchHwaIoEvent(next, consoleHwa.id, { type: evtType, text: summary }, fb0BoundsRef.current).state;
+        }
+        const beHwa = next.hwas.find((h) => h.archetype === 'be_entity');
+        if (beHwa) {
+          next = dispatchHwaIoEvent(next, beHwa.id, { type: evtType, text: summary }, fb0BoundsRef.current).state;
+        }
+        return next;
+      })();
+      hwaForgeRef.current = wiredForge;
+      setHwaForge(wiredForge);
+      if (result.requestedNcpGraphics !== undefined) {
+        setNonCriticalGraphics(result.requestedNcpGraphics);
       }
-      const beHwa = next.hwas.find((h) => h.archetype === 'be_entity');
-      if (beHwa) {
-        next = dispatchHwaIoEvent(next, beHwa.id, { type: evtType, text: summary }, fb0BoundsRef.current).state;
+      if (result.requestedSpeechMuted !== undefined) {
+        toggleSpeechMuted(result.requestedSpeechMuted);
       }
-      return next;
-    })();
-    setHwaForge(wiredForge);
-    if (result.requestedNcpGraphics !== undefined) {
-      setNonCriticalGraphics(result.requestedNcpGraphics);
-    }
-    if (result.requestedSpeechMuted !== undefined) {
-      toggleSpeechMuted(result.requestedSpeechMuted);
-    }
-    if (result.nextSpecHistory !== undefined) {
-      setPendingSpecTurns(result.nextSpecHistory);
-    }
-    if (result.requestedProfileId) {
-      const nextStatus = populateGgufProfile(dualHolonRef.current, result.requestedProfileId);
-      setGgufStatus(nextStatus);
-      bump();
-    }
-    // Speak reply via native ebbe_voice organ engine (captions stay synced even when muted)
-    const speechText = result.requestedSpeechText ?? result.reply;
-    const speechPersona: BeSpeakerPersona =
-      result.speaker === 'diplomat' ||
-      result.speaker === 'researcher' ||
-      result.speaker === 'professor' ||
-      result.speaker === 'engineer' ||
-      result.speaker === 'system'
-        ? result.speaker
-        : 'diplomat';
-    if (speechText) {
-      speakWithEbbe(speechText, speechPersona);
-    }
-    setConsoleInput('');
-    setDraft('');
-    const stepMsgs: ConsoleMessage[] = (result.pipelineSteps ?? []).map((st, idx) => ({
-      id: `p-${idBase}-${idx}`,
-      speaker: st.speaker,
-      timestamp: stamp,
-      text: st.text,
-      codeLang: st.codeLang,
-      emittedCode: st.emittedCode,
-      emittedFilename: st.emittedFilename,
-      stepHandoffIn: st.stepHandoffIn,
-      stepHandoffOut: st.stepHandoffOut,
-      chainVerified: st.chainVerified,
-    }));
-    setConsoleMessages((prev) => [
-      ...prev,
-      {
-        id: `u-${idBase}`,
-        speaker: 'user',
-        timestamp: stamp,
-        text: trimmed,
-      },
-      ...stepMsgs,
-      {
+      if (result.nextSpecHistory !== undefined) {
+        setPendingSpecTurns(result.nextSpecHistory);
+      }
+      if (result.nextLastSpecContext !== undefined) {
+        lastSpecContextRef.current = result.nextLastSpecContext;
+      }
+      if (result.requestedProfileId) {
+        const nextStatus = populateGgufProfile(dualHolonRef.current, result.requestedProfileId);
+        setGgufStatus(nextStatus);
+        bump();
+      }
+      const speechText = result.requestedSpeechText ?? result.reply;
+      const speechPersona: BeSpeakerPersona =
+        result.speaker === 'diplomat' ||
+        result.speaker === 'researcher' ||
+        result.speaker === 'professor' ||
+        result.speaker === 'engineer' ||
+        result.speaker === 'system'
+          ? result.speaker
+          : 'diplomat';
+      if (speechText) {
+        speakWithEbbe(speechText, speechPersona);
+      }
+      const stepMsgs: ConsoleMessage[] = (result.pipelineSteps ?? []).map((st, idx) => ({
+        id: `p-${idBase}-${idx}`,
+        speaker: st.speaker,
+        timestamp: doneStamp,
+        text: st.text,
+        codeLang: st.codeLang,
+        emittedCode: st.emittedCode,
+        emittedFilename: st.emittedFilename,
+        stepHandoffIn: st.stepHandoffIn,
+        stepHandoffOut: st.stepHandoffOut,
+        chainVerified: st.chainVerified,
+      }));
+      const replyMsg: ConsoleMessage = {
         id: `r-${idBase}`,
         speaker: result.speaker,
-        timestamp: stamp,
+        timestamp: doneStamp,
         text: result.reply,
         codeLang: result.codeLang,
         emittedCode: result.emittedCode,
@@ -521,84 +515,73 @@ export default function App() {
         stepHandoffOut: result.stepHandoffOut,
         chainVerified: result.chainVerified,
         spawnedHwaSymbol: result.spawnedHwaSymbol,
-      },
-    ]);
+      };
+      setConsoleMessages((prev) => {
+        if (replaceId) {
+          const idx = prev.findIndex((m) => m.id === replaceId);
+          if (idx >= 0) {
+            return [...prev.slice(0, idx), ...stepMsgs, replyMsg, ...prev.slice(idx + 1)];
+          }
+          return [...prev, ...stepMsgs, replyMsg];
+        }
+        return [
+          ...prev,
+          { id: `u-${idBase}`, speaker: 'user', timestamp: stamp, text: trimmed },
+          ...stepMsgs,
+          replyMsg,
+        ];
+      });
+    };
 
-    if (result.requestedResearchPrompt) {
-      const researchPrompt = result.requestedResearchPrompt;
-      const researchUtterances = result.requestedResearchUtterances;
-      const spawnedSym = result.spawnedHwaSymbol;
-      const fmt64 = (v: bigint) =>
-        `0x${(v & 0xffffffffffffffffn).toString(16).toUpperCase().padStart(16, '0')}`;
+    const opts = {
+      bounds: fb0BoundsRef.current,
+      ggufStatus,
+      specHistory: pendingSpecTurns,
+      lastSpecContext: lastSpecContextRef.current,
+    };
 
+    setConsoleInput('');
+    setDraft('');
+
+    if (willRunAsyncConsoleResearch(trimmed, consoleRoleMode, pendingSpecTurns, lastSpecContextRef.current)) {
+      const pendingId = `pending-${idBase}`;
+      setConsoleMessages((prev) => [
+        ...prev,
+        { id: `u-${idBase}`, speaker: 'user', timestamp: stamp, text: trimmed },
+        {
+          id: pendingId,
+          speaker: 'researcher',
+          timestamp: stamp,
+          text: `Running sequential chain: Diplomat → Researcher (searching external base () definitions for "${trimmed}") → Professor → Engineer → Amalgam…`,
+        },
+      ]);
       void (async () => {
         try {
-          const dipBrief = runDiplomatStep(researchPrompt, researchUtterances);
-          const dossier = await runResearcherStepAsync(dipBrief);
-          const fs = dossier.formalSpec;
-          const resJson = serializeResearcherArtifact(dipBrief, dossier);
-          const extCount = fs.externalSourceCount;
-          const fallbackCount = fs.fallbackCount;
-          const defLines = fs.baseNilDefinitions
-            .map(
-              (d) =>
-                `• ${d.term} ${d.nilAtom} [${d.source === 'canonical_fallback' ? 'fallback' : d.source}]: ${d.definition}`
-            )
-            .join('\n');
-
-          if (spawnedSym) {
-            setHwaForge((prev) => ({
-              ...prev,
-              hwas: prev.hwas.map((h) => {
-                if (h.symbolName !== spawnedSym || !h.amalgamTrace) return h;
-                const nextSteps = h.amalgamTrace.steps.map((st) => {
-                  if (st.role === 'researcher') {
-                    return {
-                      ...st,
-                      title: 'Formal Spec & Base ()',
-                      summary: `${dossier.recommendedStructure} · ${fs.baseNilDefinitions.length} base () def(s) (${extCount} ext/${fallbackCount} local) · congruence ${Math.round(fs.congruenceScore01 * 100)}%`,
-                      artifactTag: `${dossier.facetsAnalyzed.length} facet(s) · ()=${fs.baseNilDefinitions.length}`,
-                      artifactFilename: 'step2_researcher_dossier_external.json',
-                      artifactCode: resJson,
-                    };
-                  }
-                  if (st.role === 'amalgam') {
-                    return {
-                      ...st,
-                      summary: `Closed HWA := (. HWA HWA[]) → () · congruence ${Math.round(fs.congruenceScore01 * 100)}% (${fs.congruentWholeVerified ? 'WHOLE OK' : 'PARTIAL'}) · ${fs.baseNilDefinitions.length} base () def(s) (${extCount} external) · min_depth = 3`,
-                    };
-                  }
-                  return st;
-                });
-                return {
-                  ...h,
-                  amalgamTrace: { ...h.amalgamTrace, steps: nextSteps },
-                };
-              }),
-            }));
-          }
-
-          setConsoleMessages((prev) => [
-            ...prev,
-            {
-              id: `res-${idBase}`,
-              speaker: 'researcher',
-              timestamp: new Date().toTimeString().slice(0, 8),
-              text: `Formal HWA Spec (${fs.specId}) · ${extCount} external / ${fallbackCount} canonical base () def(s) · congruence ${Math.round(fs.congruenceScore01 * 100)}% (${fs.congruentWholeVerified ? 'WHOLE OK' : 'PARTIAL'})\n${defLines}\n${fs.resolvedWholeSummary}`,
-              codeLang: 'json',
-              emittedFilename: 'step2_researcher_dossier_external.json',
-              emittedCode: resJson,
-              stepHandoffIn: fmt64(dossier.inHandoff64),
-              stepHandoffOut: fmt64(dossier.handoff64),
-              chainVerified: dossier.inHandoff64 === dipBrief.handoff64,
-            },
-          ]);
+          const result = await processFb0ConsoleInputAsync(
+            trimmed,
+            consoleRoleMode,
+            hwaForgeRef.current,
+            consoleTurnRef.current,
+            opts
+          );
+          commitConsoleResult(result, pendingId);
         } catch {
-          // Graceful non-blocking fallback: synchronous spec remains mounted.
+          const fallbackResult = processFb0ConsoleInput(
+            trimmed,
+            consoleRoleMode,
+            hwaForgeRef.current,
+            consoleTurnRef.current,
+            opts
+          );
+          commitConsoleResult(fallbackResult, pendingId);
         }
       })();
+      return;
     }
-  }, [activeArchetype.code, activePlanet.code, bump, consoleRoleMode, ggufStatus, hwaForge, pendingSpecTurns]);
+
+    const result = processFb0ConsoleInput(trimmed, consoleRoleMode, hwaForgeRef.current, consoleTurnRef.current, opts);
+    commitConsoleResult(result);
+  }, [activeArchetype.code, activePlanet.code, bump, consoleRoleMode, ggufStatus, pendingSpecTurns, speakWithEbbe, toggleSpeechMuted]);
 
   const pendingSpecSummary = useMemo(
     () => (pendingSpecTurns.length > 0 ? parseHumanLanguageSpec(pendingSpecTurns).summary : undefined),
