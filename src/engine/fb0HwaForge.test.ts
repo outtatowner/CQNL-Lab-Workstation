@@ -5,6 +5,7 @@ import {
   FB0_H,
   HWA_BAN3_Q8,
   HWA_BAN3_Q16,
+  HWA_NIL_64,
   HWA_PRESETS,
   O_EBBE_BUNDLE_STATS,
   STAGE_HWA_ALL,
@@ -20,12 +21,15 @@ import {
   tileHwasOnFb0,
   removeHwa,
   clearAllHwas,
+  clearNonConsoleHwas,
   cycleHwaFocus,
   dispatchHwaIoEvent,
   emitHwaBundleCode,
   getHwaControlRects,
   hitTestHwaWindowAction,
   queryHwaAnswerSet,
+  resolveHwaToNil,
+  resolveHwaStackRecursive,
   sumInt16Recursive,
   toggleHwaMaximized,
   validateHwaDepth3,
@@ -480,5 +484,71 @@ describe('fb0HwaForge engine', () => {
     assert.ok(desktopChecks.every((c) => c.passed), desktopChecks.filter((c) => !c.passed).map((c) => `${c.name}: ${c.detail}`).join(', '));
     const smallEnc = generateHwaOnFb0(createInitialHwaForgeState(), 'encyclopedia', { x: 16, y: 16, w: 220, h: 176 });
     assert.equal(runFb0HwaSelfTest(smallEnc).allPassed, true);
+  });
+
+  it('resolves HWA := (. HWA HWA[]) recursively with each (. ASM (. LISP ())) => ()', () => {
+    assert.equal(HWA_NIL_64, 0n);
+    let state = createInitialHwaForgeState();
+    const initialReport = resolveHwaStackRecursive(state);
+    assert.equal(initialReport.count, state.hwas.length);
+    assert.equal(initialReport.baseCaseAtom, '()');
+    assert.equal(initialReport.allResolvedToNil, true);
+
+    // Growing the stack is recursively additive
+    state = generateHwaOnFb0(state, 'platformer');
+    const grownReport = resolveHwaStackRecursive(state);
+    assert.equal(grownReport.count, initialReport.count + 1);
+    assert.equal(grownReport.allResolvedToNil, true);
+    assert.notEqual(grownReport.ringCons64, initialReport.ringCons64);
+
+    // Every HWA resolves individually to () and emitted sources document it
+    for (const hwa of state.hwas) {
+      const nilRes = resolveHwaToNil(hwa);
+      assert.equal(nilRes.resolvedToNil, true);
+      assert.equal(nilRes.nilAtom64, 0n);
+      assert.equal(nilRes.steps[nilRes.steps.length - 1], '()');
+      assert.equal(hwa.algebra.resolvesToNil, true);
+      assert.equal(hwa.additiveStack.stackSize, state.hwas.length);
+      assert.ok(hwa.sourceCpp.includes('hwa_resolve_to_nil'));
+      assert.ok(hwa.sourceAsm.includes('_resolve_to_nil'));
+      assert.ok(hwa.sourceLisp.includes('hwa-resolve-nil'));
+      assert.ok(hwa.sourceOrganHpp.includes('resolves_to_nil = true'));
+      assert.ok(hwa.sourceTs.includes('resolvesToNil: true'));
+    }
+
+    // query HWA <> verifies resolvesToNil alongside recursive addition
+    const ans = queryHwaAnswerSet(state, 'HWA <>');
+    assert.equal(ans.equationChecks.resolvesToNil, true);
+    assert.equal(ans.equationChecks.allVerified, true);
+    assert.equal(ans.reduction.energySumQ16, grownReport.totalEnergyQ16);
+  });
+
+  it('recloses HWA ring on clearNonConsoleHwas and updates ioWireDigest64 on external I/O', () => {
+    const bounds = { w: 1280, h: 780 };
+    let state = createDesktopHwaForgeState(bounds);
+    const consoleHwa = state.hwas.find((h) => h.archetype === 'console_io')!;
+    const beforeWire = consoleHwa.algebra.ioWireDigest64;
+    const beforeRing = consoleHwa.algebra.ringPair64;
+    assert.notEqual(beforeWire, 0n);
+
+    // External role_change, pipeline_emit, and query events update inbox/outbox, L3 Q<T>, and wire digest
+    state = dispatchHwaIoEvent(state, consoleHwa.id, { type: 'role_change', text: 'engineer' }, bounds).state;
+    state = dispatchHwaIoEvent(state, consoleHwa.id, { type: 'pipeline_emit', text: 'built TEST_HWA' }, bounds).state;
+    state = dispatchHwaIoEvent(state, consoleHwa.id, { type: 'query', text: 'HWA <> E=42' }, bounds).state;
+    const afterIo = state.hwas.find((h) => h.id === consoleHwa.id)!;
+    assert.notEqual(afterIo.algebra.ioWireDigest64, beforeWire);
+    assert.equal(afterIo.io.inbox.length, 3);
+    assert.equal(afterIo.io.outbox.length, 3);
+    assert.equal(afterIo.depth3.elements.find((e) => e.id === 'q_role_bar')?.value, 'engineer');
+    assert.equal(afterIo.depth3.fsm.currentState, 'EMITTED');
+
+    // clearNonConsoleHwas must reclose the ring around console_io alone
+    const cleared = clearNonConsoleHwas(state);
+    assert.equal(cleared.hwas.length, 1);
+    assert.equal(cleared.hwas[0].id, consoleHwa.id);
+    assert.equal(cleared.hwas[0].additiveStack.stackSize, 1);
+    assert.equal(cleared.hwas[0].additiveStack.expr, '(. H1 ())');
+    assert.notEqual(cleared.hwas[0].algebra.ringPair64, beforeRing);
+    assert.equal(resolveHwaStackRecursive(cleared).allResolvedToNil, true);
   });
 });

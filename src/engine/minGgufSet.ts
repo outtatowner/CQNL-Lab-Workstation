@@ -27,12 +27,15 @@ import {
   HwaCodeLang,
   HwaInstance,
   clearAllHwas,
+  clearNonConsoleHwas,
+  dispatchHwaIoEvent,
   emitHwaBundleCode,
   formatSealHex,
   generateHwaOnFb0,
   hwaCodeExt,
   queryHwaAnswerSet,
   recombineHwas,
+  resolveHwaStackRecursive,
   setCompositorMode,
   tileHwasOnFb0,
   validateHwaDepth3,
@@ -695,6 +698,15 @@ export function processFb0ConsoleInput(
   const bounds = options.bounds;
   const ggufStatus = options.ggufStatus;
   const specHistory = options.specHistory ? [...options.specHistory] : [];
+  const notifyConsoleHwa = (
+    targetForge: Fb0HwaForgeState,
+    type: 'query' | 'pipeline_emit',
+    text: string
+  ): Fb0HwaForgeState => {
+    const consoleHwa = targetForge.hwas.find((h) => h.archetype === 'console_io');
+    if (!consoleHwa) return targetForge;
+    return dispatchHwaIoEvent(targetForge, consoleHwa.id, { type, text }, bounds).state;
+  };
 
   if (!input) {
     return {
@@ -740,9 +752,33 @@ export function processFb0ConsoleInput(
     return {
       speaker: 'system',
       reply:
-        'Commands: /spec [clear] (view/reset pending logical && qualia spec), /amalgam <spec> (multi-step Diplomat→Researcher→Professor→Engineer build), /depth3 (inspect strict min_depth=3 L1/L2/L3), HWA <> or /query HWA <> (recursive addition answer set), /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
+        'Commands: /spec [clear] (view/reset pending logical && qualia spec), /amalgam <spec> (multi-step Diplomat→Researcher→Professor→Engineer build), /resolve (unwind HWA := (. HWA HWA[]) & (. ASM (. LISP ())) as ()), /depth3 (inspect strict min_depth=3 L1/L2/L3), HWA <> or /query HWA <> (recursive addition answer set), /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
       nextForge: forge,
       nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/resolve' || lower === 'resolve' || lower === '/nil') {
+    const report = resolveHwaStackRecursive(forge);
+    const nextForge = notifyConsoleHwa(
+      forge,
+      'query',
+      `resolve n=${report.count} as=${report.allResolvedToNil ? '()' : 'OPEN'}`
+    );
+    const memberLines = report.members
+      .map((m) => `  • ${m.slot === 0 ? 'HOLON_1' : `SLOT_${m.slot}`} ${m.symbolName}: ${m.steps.join(' → ')}`)
+      .join('\n');
+    const replyLines = [
+      `Recursive stack resolution: HWA := (. HWA HWA[]) => ${report.expr}`,
+      `• Count: ${report.count} · RingCons64: ${report.ringConsHex64} · BaseCase: ${report.baseCaseAtom} · AllResolvedToNil: ${report.allResolvedToNil ? 'YES' : 'NO'}`,
+      `• Additive sums: E=${report.totalEnergyQ16} Q16 · W=${report.totalWeightQ8} Q8 · T=${report.totalTicks}`,
+      memberLines || '  • ()',
+    ].join('\n');
+    return {
+      speaker: 'engineer',
+      reply: replyLines,
+      nextForge,
       nextTurnCount,
     };
   }
@@ -764,7 +800,7 @@ export function processFb0ConsoleInput(
     return {
       speaker: 'professor',
       reply: `${target.symbolName} — strict min_depth=${v.minDepth} (actual=${v.actualDepth}, valid=${v.valid ? 'YES' : 'NO'})\n• ${l1}\n• ${l2}\n• ${l3}`,
-      nextForge: forge,
+      nextForge: notifyConsoleHwa(forge, 'query', `depth3 ${target.symbolName}`),
       nextTurnCount,
     };
   }
@@ -776,12 +812,14 @@ export function processFb0ConsoleInput(
   ) {
     const rawQuery = input.replace(/^\/query\s*/i, '').trim() || 'HWA <>';
     const ans = queryHwaAnswerSet(forge, rawQuery);
+    const nextForge = notifyConsoleHwa(forge, 'query', `${ans.query} E=${ans.reduction.energySumQ16}`);
     const traceLines = ans.trace
       .map((s) => `  d=${s.depth}: ${s.expr} => E=${s.partialEnergySumQ16} Q16 (clamp ${s.clampedPartialQ16})`)
       .join('\n');
     const checksOk = ans.equationChecks.allVerified ? '0x1F OK' : 'CHECK';
+    const nilFlag = ans.equationChecks.resolvesToNil ? 'as ()' : 'OPEN';
     const replyLines = [
-      `Answer set for ${ans.query} [${checksOk}, base=()]`,
+      `Answer set for ${ans.query} [${checksOk}, ${nilFlag}, base=()]`,
       `• Matched: ${ans.reduction.count} · EnergySum: ${ans.reduction.energySumQ16} Q16 (BAN3: ${ans.reduction.clampedEnergyQ16}) · Weights: ${ans.reduction.weightSumQ8} Q8 · Ticks: ${ans.reduction.tickSum}`,
       `• FactumSum64: ${ans.reduction.factumSumHex64} · DatumSum64: ${ans.reduction.datumSumHex64}`,
       `• RingCons64: ${ans.reduction.ringConsHex64} · Digest: ${ans.reduction.answerDigestHex64}`,
@@ -790,7 +828,7 @@ export function processFb0ConsoleInput(
     return {
       speaker: 'engineer',
       reply: replyLines,
-      nextForge: forge,
+      nextForge,
       codeLang: 'lisp',
       emittedCode: ans.sExpr,
       emittedFilename: 'hwa_query_answer_set.lisp',
@@ -896,7 +934,11 @@ export function processFb0ConsoleInput(
         nextTurnCount,
       };
     }
-    const nextForge = recombineHwas(forge, candidates[0].id, candidates[1].id);
+    const nextForge = notifyConsoleHwa(
+      recombineHwas(forge, candidates[0].id, candidates[1].id),
+      'pipeline_emit',
+      `recombine ${candidates[0].slot}+${candidates[1].slot}`
+    );
     const child = nextForge.hwas[nextForge.hwas.length - 1];
     return {
       speaker: 'engineer',
@@ -911,14 +953,8 @@ export function processFb0ConsoleInput(
   }
 
   if (lower === '/clear' || lower === 'clear hwas') {
-    const consoleHwa = forge.hwas.find((h) => h.archetype === 'console_io');
-    const nextForge: Fb0HwaForgeState = consoleHwa
-      ? {
-          ...forge,
-          hwas: [consoleHwa],
-          activeHwaId: consoleHwa.id,
-          lastEvent: 'Cleared all other HWAs; kept TEXT_IO_CONSOLE HWA mounted.',
-        }
+    const nextForge: Fb0HwaForgeState = forge.hwas.some((h) => h.archetype === 'console_io')
+      ? clearNonConsoleHwas(forge)
       : clearAllHwas(forge);
     return {
       speaker: 'engineer',
@@ -1026,7 +1062,7 @@ export function processFb0ConsoleInput(
     return {
       speaker: 'engineer',
       reply: `Emitted ${target.symbolName}${ext} (slot ${target.slot}${target.slot === 0 ? ' · HOLON_1' : ''}, seal ${formatSealHex(target.seal)}, BAN3 ±0x7000, stage 0x${target.algebra.stageMask.toString(16).toUpperCase().padStart(2, '0')}).`,
-      nextForge: forge,
+      nextForge: notifyConsoleHwa(forge, 'pipeline_emit', `emit ${target.symbolName}${ext}`),
       codeLang: lang,
       emittedCode: emitHwaBundleCode(target, lang),
       emittedFilename: `${target.symbolName.toLowerCase()}${ext}`,
@@ -1114,8 +1150,8 @@ export function processFb0ConsoleInput(
 
   return {
     speaker: 'engineer',
-    reply: `Step 4–5 (Amalgam Built · ${chainVerified ? 'CHAIN OK' : 'CHAIN MISMATCH'}): ${spawned.symbolName} on /dev/fb0 @ (${spawned.x}, ${spawned.y}), ${spawned.w}×${spawned.h}, slot ${spawned.slot}${swrastTag}, seal ${formatSealHex(spawned.seal)}, strict min_depth=3 (${spawned.depth3.structure.kind}/${spawned.depth3.fsm.states.length}st/${spawned.depth3.elements.length}Q<T>), ${hl.summary}, energy=${spawned.energyQ16} Q16, stage 0x${spawned.algebra.stageMask.toString(16).toUpperCase().padStart(2, '0')}. Emitted ${ext} below.`,
-    nextForge: pipeline.nextForge,
+    reply: `Step 4–5 (Amalgam Built · ${chainVerified ? 'CHAIN OK' : 'CHAIN MISMATCH'}): ${spawned.symbolName} on /dev/fb0 @ (${spawned.x}, ${spawned.y}), ${spawned.w}×${spawned.h}, slot ${spawned.slot}${swrastTag}, seal ${formatSealHex(spawned.seal)}, strict min_depth=3 (${spawned.depth3.structure.kind}/${spawned.depth3.fsm.states.length}st/${spawned.depth3.elements.length}Q<T>), ${hl.summary}, energy=${spawned.energyQ16} Q16, stage 0x${spawned.algebra.stageMask.toString(16).toUpperCase().padStart(2, '0')}, as (). Emitted ${ext} below.`,
+    nextForge: notifyConsoleHwa(pipeline.nextForge, 'pipeline_emit', `built ${spawned.symbolName}`),
     codeLang: lang,
     emittedCode: emitHwaBundleCode(spawned, lang),
     emittedFilename: `${spawned.symbolName.toLowerCase()}${ext}`,

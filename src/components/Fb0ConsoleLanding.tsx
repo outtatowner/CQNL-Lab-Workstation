@@ -367,7 +367,12 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
               key={m.id}
               type="button"
               aria-pressed={roleMode === m.id}
-              onClick={() => onSetRoleMode(m.id)}
+              onClick={() => {
+                if (consoleHwa && onHwaIoEvent) {
+                  onHwaIoEvent(consoleHwa.id, { type: 'role_change', text: m.id }, stageSize);
+                }
+                onSetRoleMode(m.id);
+              }}
               className={`px-2 py-0.5 text-[11px] font-mono rounded-sm border whitespace-nowrap cursor-pointer ${
                 roleMode === m.id
                   ? 'bg-cyan-500/15 border-cyan-500/60 text-cyan-300'
@@ -638,7 +643,13 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
             <button
               key={q}
               type="button"
-              onClick={() => onSendMessage(q)}
+              onClick={() => {
+                if (consoleHwa && onHwaIoEvent) {
+                  onHwaIoEvent(consoleHwa.id, { type: 'input', text: q }, stageSize);
+                  onHwaIoEvent(consoleHwa.id, { type: 'key_down', key: 'Enter', code: 'Enter' }, stageSize);
+                }
+                onSendMessage(q);
+              }}
               className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-slate-800 bg-[#070a12] text-slate-400 hover:text-cyan-200 hover:border-cyan-500/50 transition-colors whitespace-nowrap cursor-pointer"
             >
               {q}
@@ -654,7 +665,13 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
             id="fb0-console-input"
             type="text"
             value={inputValue}
-            onChange={(e) => onInputChange(e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              onInputChange(nextVal);
+              if (consoleHwa && onHwaIoEvent && nextVal.length > 0) {
+                onHwaIoEvent(consoleHwa.id, { type: 'input', text: nextVal.slice(-1) }, stageSize);
+              }
+            }}
             placeholder="Chat with Diplomat or build/emit HWA (/help)…"
             className="flex-1 min-w-0 bg-[#060912] border border-slate-700 rounded-sm px-2.5 py-1.5 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
           />
@@ -956,6 +973,10 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
               hwas={forge.hwas}
               activeHwaId={forge.activeHwaId}
               compositorMode={forge.compositorMode}
+              onSelectHwa={onSelectHwa}
+              onMoveHwa={(id, x, y) => onMoveHwa(id, x, y, stageSize)}
+              onHwaIoEvent={(id, ev) => onHwaIoEvent?.(id, ev, stageSize)}
+              onCycleFocus={onCycleFocus}
             />
             <div className="absolute top-2 right-2 px-2 py-0.5 rounded-sm bg-[#070a12]/90 border border-slate-800 text-[10px] font-mono text-cyan-300">
               /dev/fb0 · {forge.hwas.length} HWAs

@@ -212,4 +212,31 @@ describe('minGgufSet, 4dOS specialist profiles & console HWA', () => {
     assert.equal(sProf.chainVerified, true);
     assert.ok(t4.reply.includes('CHAIN OK'));
   });
+
+  it('supports /resolve unwinding to () and recloses ring on /clear with I/O wired to console_io', () => {
+    const dh = createDualHolonState();
+    const status = populateGgufProfile(dh, 'sweet_spot');
+    const bounds = { w: 1280, h: 780 };
+    const forge = createDesktopHwaForgeState(bounds);
+    const consoleId = forge.hwas.find((h) => h.archetype === 'console_io')!.id;
+
+    const resResolve = processFb0ConsoleInput('/resolve', 'auto', forge, 0, {
+      bounds,
+      ggufStatus: status,
+    });
+    assert.equal(resResolve.speaker, 'engineer');
+    assert.ok(resResolve.reply.includes('AllResolvedToNil: YES'));
+    assert.ok(resResolve.reply.includes('()'));
+    const consoleAfterResolve = resResolve.nextForge.hwas.find((h) => h.id === consoleId)!;
+    assert.ok(consoleAfterResolve.io.inbox.some((e) => e.type === 'query'));
+
+    const resClear = processFb0ConsoleInput('/clear', 'auto', resResolve.nextForge, 1, {
+      bounds,
+      ggufStatus: status,
+    });
+    assert.equal(resClear.nextForge.hwas.length, 1);
+    assert.equal(resClear.nextForge.hwas[0].id, consoleId);
+    assert.equal(resClear.nextForge.hwas[0].additiveStack.stackSize, 1);
+    assert.equal(resClear.nextForge.hwas[0].additiveStack.expr, '(. H1 ())');
+  });
 });

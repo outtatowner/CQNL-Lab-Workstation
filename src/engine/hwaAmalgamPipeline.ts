@@ -129,6 +129,8 @@ export interface EngineerBuildArtifact {
 export interface AmalgamClosureReport {
   depth3Valid: boolean;
   algebraVerified: boolean;
+  resolvesToNil: boolean;
+  additiveDepth: number;
   queryBaseCaseReached: boolean;
   queryEnergySumQ16: number;
   pipelineDigest64: bigint;
@@ -682,8 +684,8 @@ export function runEngineerBuildStep(
         step: 5,
         role: 'amalgam',
         title: 'Amalgam Closure',
-        summary: `Closed HWA := (. HWA HWA[]) && (. ASM (. LISP ())) && (${brief.humanLanguage.summary}) with strict min_depth = 3`,
-        artifactTag: '0x1F + D3',
+        summary: `Closed HWA := (. HWA HWA[]) · each HWA resolves (. ASM (. LISP ())) as () · (${brief.humanLanguage.summary}) with strict min_depth = 3`,
+        artifactTag: '0x1F · as () + D3',
         inHandoffHex64: formatHex64(engHandoff64),
         handoffHex64: formatHex64(pipelineDigest64),
         chainVerified,
@@ -718,13 +720,23 @@ export function runEngineerBuildStep(
   const depth3Val = validateHwaDepth3(hwa.depth3);
   const queryRes = queryHwaAnswerSet(nextForgeRaw, 'HWA <>');
 
+  const resolvesToNil = hwa.algebra.resolvesToNil && queryRes.equationChecks.resolvesToNil;
+  const additiveDepth = hwa.additiveStack?.depth ?? 0;
+
   const closure: AmalgamClosureReport = {
     depth3Valid: depth3Val.valid,
     algebraVerified: hwa.algebra.verified && hwa.algebra.stageMask === STAGE_HWA_ALL,
+    resolvesToNil,
+    additiveDepth,
     queryBaseCaseReached: queryRes.baseCaseReached && queryRes.equationChecks.recursiveAddIdentity,
     queryEnergySumQ16: queryRes.reduction.energySumQ16,
     pipelineDigest64,
-    allPassed: chainVerified && depth3Val.valid && hwa.algebra.verified && queryRes.baseCaseReached,
+    allPassed:
+      chainVerified &&
+      depth3Val.valid &&
+      hwa.algebra.verified &&
+      resolvesToNil &&
+      queryRes.baseCaseReached,
   };
 
   const artifact: EngineerBuildArtifact = {
@@ -743,7 +755,7 @@ export function runEngineerBuildStep(
 
   const nextForge: Fb0HwaForgeState = {
     ...nextForgeRaw,
-    lastEvent: `Amalgam ${hwa.symbolName} mounted via D→R→P→E (${hwa.depth3.structure.kind} · ${hwa.depth3.fsm.states.length}st · ${hwa.depth3.elements.length}Q<T> · D3+0x1F${chainVerified ? ' · CHAIN OK' : ''}).`,
+    lastEvent: `Amalgam ${hwa.symbolName} mounted via D→R→P→E (${hwa.depth3.structure.kind} · ${hwa.depth3.fsm.states.length}st · ${hwa.depth3.elements.length}Q<T> · D3+0x1F ${resolvesToNil ? 'as ()' : ''}${chainVerified ? ' · CHAIN OK' : ''}).`,
   };
 
   return { nextForge, artifact, closure, trace, hwa };

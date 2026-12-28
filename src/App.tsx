@@ -46,6 +46,7 @@ import { TriadFaceCanvas } from './components/TriadFaceCanvas';
 import { Fb0Canvas } from './components/Fb0Canvas';
 import { Fb0HwaForgePanel } from './components/Fb0HwaForgePanel';
 import {
+  clearNonConsoleHwas,
   createDesktopHwaForgeState,
   cycleHwaFocus,
   dispatchHwaIoEvent,
@@ -53,12 +54,9 @@ import {
   generateHwaOnFb0,
   recombineHwas,
   stepHwaForge,
-  focusHwa,
   moveHwa,
   resizeHwa,
   toggleHwaVisibility,
-  toggleHwaMinimized,
-  toggleHwaMaximized,
   tileHwasOnFb0,
   clearAllHwas,
   setCompositorMode,
@@ -295,6 +293,16 @@ export default function App() {
   const handleSelectProfile = useCallback((profileId: GgufProfileId) => {
     const status = populateGgufProfile(dualHolonRef.current, profileId);
     setGgufStatus(status);
+    setHwaForge((prev) => {
+      const consoleHwa = prev.hwas.find((h) => h.archetype === 'console_io');
+      if (!consoleHwa) return prev;
+      return dispatchHwaIoEvent(
+        prev,
+        consoleHwa.id,
+        { type: 'role_change', text: `profile:${profileId}` },
+        fb0BoundsRef.current
+      ).state;
+    });
     setConsoleMessages((prev) => [
       ...prev,
       {
@@ -340,7 +348,21 @@ export default function App() {
       specHistory: pendingSpecTurns,
     });
     consoleTurnRef.current = result.nextTurnCount;
-    setHwaForge(result.nextForge);
+    const wiredForge = (() => {
+      const consoleHwa = result.nextForge.hwas.find((h) => h.archetype === 'console_io');
+      if (!consoleHwa) return result.nextForge;
+      const evtType = result.spawnedHwaSymbol ? 'pipeline_emit' : 'query';
+      const summary = result.spawnedHwaSymbol
+        ? `built ${result.spawnedHwaSymbol}`
+        : `${result.speaker}: ${result.reply.slice(0, 24)}`;
+      return dispatchHwaIoEvent(
+        result.nextForge,
+        consoleHwa.id,
+        { type: evtType, text: summary },
+        fb0BoundsRef.current
+      ).state;
+    })();
+    setHwaForge(wiredForge);
     if (result.nextSpecHistory !== undefined) {
       setPendingSpecTurns(result.nextSpecHistory);
     }
@@ -409,11 +431,13 @@ export default function App() {
     setHwaForge((prev) => {
       const existing = prev.hwas.find((h) => h.archetype === 'encyclopedia');
       if (existing) {
-        let next = existing.minimized ? toggleHwaMinimized(prev, existing.id) : prev;
+        let next = existing.minimized
+          ? dispatchHwaIoEvent(prev, existing.id, { type: 'minimize' }, targetBounds).state
+          : prev;
         if (!existing.visible) {
           next = toggleHwaVisibility(next, existing.id);
         }
-        return focusHwa(next, existing.id);
+        return dispatchHwaIoEvent(next, existing.id, { type: 'focus' }, targetBounds).state;
       }
       const next = generateHwaOnFb0(prev, 'encyclopedia', {
         x: 18,
@@ -423,7 +447,9 @@ export default function App() {
         bounds: targetBounds,
       });
       const created = next.hwas.find((h) => h.archetype === 'encyclopedia');
-      return created ? focusHwa(next, created.id) : next;
+      return created
+        ? dispatchHwaIoEvent(next, created.id, { type: 'focus' }, targetBounds).state
+        : next;
     });
   }, []);
 
@@ -566,11 +592,11 @@ export default function App() {
             onSendMessage={handleConsoleSend}
             onSetRoleMode={setConsoleRoleMode}
             onSelectProfile={handleSelectProfile}
-            onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
+            onSelectHwa={(id) => handleHwaIoEvent(id, { type: 'focus' })}
             onMoveHwa={(id, x, y, b) => setHwaForge((prev) => moveHwa(prev, id, x, y, b))}
             onResizeHwa={(id, w, h, b) => setHwaForge((prev) => resizeHwa(prev, id, w, h, b))}
-            onToggleMinimizeHwa={(id) => setHwaForge((prev) => toggleHwaMinimized(prev, id))}
-            onToggleMaximizeHwa={(id, b) => setHwaForge((prev) => toggleHwaMaximized(prev, id, b))}
+            onToggleMinimizeHwa={(id) => handleHwaIoEvent(id, { type: 'minimize' })}
+            onToggleMaximizeHwa={(id, b) => handleHwaIoEvent(id, { type: 'maximize' }, b)}
             onCloseHwa={(id) => handleHwaIoEvent(id, { type: 'close' })}
             onHwaIoEvent={handleHwaIoEvent}
             onCycleFocus={handleCycleHwaFocus}
@@ -580,16 +606,11 @@ export default function App() {
             onRecombineTop={handleRecombineTopHwas}
             onClearWave={() => setFb0ClearToken((t) => t + 1)}
             onClearHwas={() =>
-              setHwaForge((prev) => {
-                const consoleHwa = prev.hwas.find((h) => h.archetype === 'console_io');
-                if (!consoleHwa) return clearAllHwas(prev);
-                return {
-                  ...prev,
-                  hwas: [consoleHwa],
-                  activeHwaId: consoleHwa.id,
-                  lastEvent: 'Cleared graphical HWAs; TEXT_IO_CONSOLE remains active.',
-                };
-              })
+              setHwaForge((prev) =>
+                prev.hwas.some((h) => h.archetype === 'console_io')
+                  ? clearNonConsoleHwas(prev)
+                  : clearAllHwas(prev)
+              )
             }
             pendingSpecSummary={pendingSpecSummary}
             pendingSpecTurns={pendingSpecTurns.length}
@@ -947,7 +968,7 @@ export default function App() {
                       hwas={hwaForge.hwas}
                       activeHwaId={hwaForge.activeHwaId}
                       compositorMode={hwaForge.compositorMode}
-                      onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
+                      onSelectHwa={(id) => handleHwaIoEvent(id, { type: 'focus' })}
                       onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
                       onHwaIoEvent={handleHwaIoEvent}
                       onCycleFocus={handleCycleHwaFocus}
@@ -1031,7 +1052,7 @@ export default function App() {
                   hwas={hwaForge.hwas}
                   activeHwaId={hwaForge.activeHwaId}
                   compositorMode={hwaForge.compositorMode}
-                  onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
+                  onSelectHwa={(id) => handleHwaIoEvent(id, { type: 'focus' })}
                   onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
                   onHwaIoEvent={handleHwaIoEvent}
                   onCycleFocus={handleCycleHwaFocus}
@@ -1045,10 +1066,10 @@ export default function App() {
             <Fb0HwaForgePanel
               forge={hwaForge}
               onGenerate={handleGenerateHwa}
-              onFocus={(id) => setHwaForge((prev) => focusHwa(prev, id))}
+              onFocus={(id) => handleHwaIoEvent(id, { type: 'focus' })}
               onToggleVisible={(id) => setHwaForge((prev) => toggleHwaVisibility(prev, id))}
-              onToggleMinimize={(id) => setHwaForge((prev) => toggleHwaMinimized(prev, id))}
-              onToggleMaximize={(id) => setHwaForge((prev) => toggleHwaMaximized(prev, id))}
+              onToggleMinimize={(id) => handleHwaIoEvent(id, { type: 'minimize' })}
+              onToggleMaximize={(id) => handleHwaIoEvent(id, { type: 'maximize' })}
               onRemove={(id) => handleHwaIoEvent(id, { type: 'close' })}
               onTile={() => setHwaForge((prev) => tileHwasOnFb0(prev))}
               onRecombineTop={handleRecombineTopHwas}

@@ -28,6 +28,7 @@ import {
   formatSealHex,
   hwaCodeExt,
   queryHwaAnswerSet,
+  resolveHwaStackRecursive,
   runFb0HwaSelfTest,
   validateHwaDepth3,
 } from '../engine/fb0HwaForge';
@@ -95,6 +96,7 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
     () => queryHwaAnswerSet(forge, appliedQuery),
     [forge, appliedQuery]
   );
+  const stackResolution = useMemo(() => resolveHwaStackRecursive(forge), [forge]);
   const activeDepth3Check = useMemo(
     () => (activeHwa ? validateHwaDepth3(activeHwa.depth3) : null),
     [activeHwa]
@@ -303,13 +305,17 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
             return (
               <div
                 key={hwa.id}
-                onClick={() => onFocus(hwa.id)}
+                onClick={() => (onHwaIoEvent ? onHwaIoEvent(hwa.id, { type: 'focus' }) : onFocus(hwa.id))}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    onFocus(hwa.id);
+                    if (onHwaIoEvent) {
+                      onHwaIoEvent(hwa.id, { type: 'focus' });
+                    } else {
+                      onFocus(hwa.id);
+                    }
                   }
                 }}
                 className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-sm border text-xs font-mono tabular-nums transition-colors cursor-pointer ${
@@ -342,7 +348,11 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
                     aria-label={hwa.minimized ? `Restore ${hwa.title}` : `Minimize ${hwa.title}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onToggleMinimize(hwa.id);
+                      if (onHwaIoEvent) {
+                        onHwaIoEvent(hwa.id, { type: 'minimize' });
+                      } else {
+                        onToggleMinimize(hwa.id);
+                      }
                     }}
                     className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
                   >
@@ -354,7 +364,11 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
                       aria-label={hwa.io.maximized ? `Unmaximize ${hwa.title}` : `Maximize ${hwa.title}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onToggleMaximize(hwa.id);
+                        if (onHwaIoEvent) {
+                          onHwaIoEvent(hwa.id, { type: hwa.io.maximized ? 'restore' : 'maximize' });
+                        } else {
+                          onToggleMaximize(hwa.id);
+                        }
                       }}
                       className="p-1 text-slate-400 hover:text-cyan-300 cursor-pointer"
                     >
@@ -820,10 +834,10 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <h3 className="text-xs font-semibold text-slate-200 font-mono">
-              HWA := (. HWA HWA[]) &amp;&amp; (. ASM (. LISP ())) as (. factum datum)
+              HWA := (. HWA HWA[]) · each HWA resolves (. ASM (. LISP ())) as ()
             </h3>
             <p className="text-[11px] font-mono text-slate-500">
-              Recursive addition is the answer set to query HWA &lt;&gt; (terminates at base case ())
+              Stack: {stackResolution.expr} · Recursive addition is the answer set to query HWA &lt;&gt;
             </p>
           </div>
           <span
@@ -831,12 +845,12 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
               answerSet.equationChecks.allVerified ? 'text-emerald-400' : 'text-amber-400'
             }`}
           >
-            {answerSet.equationChecks.allVerified ? 'ALL VERIFIED · 0x1F' : 'CHECK EQUATIONS'}
+            {answerSet.equationChecks.allVerified ? 'ALL VERIFIED · 0x1F · as ()' : 'CHECK EQUATIONS'}
           </span>
         </div>
 
         {activeHwa && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-[11px] font-mono tabular-nums">
             <div className="bg-[#070a12] border border-slate-800 rounded-sm px-2.5 py-1.5 min-w-0">
               <div className="text-slate-500">factum (ASM)</div>
               <div className="text-amber-300 truncate">{formatHex64(activeHwa.algebra.asmPole64)}</div>
@@ -846,13 +860,17 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
               <div className="text-cyan-300 truncate">{formatHex64(activeHwa.algebra.lispTail64)}</div>
             </div>
             <div className="bg-[#070a12] border border-slate-800 rounded-sm px-2.5 py-1.5 min-w-0">
-              <div className="text-slate-500">(. HWA HWA[])</div>
+              <div className="text-slate-500">(. HWA HWA[]) · d={activeHwa.additiveStack.depth}</div>
               <div className="text-emerald-300 truncate">{formatHex64(activeHwa.algebra.ringPair64)}</div>
             </div>
             <div className="bg-[#070a12] border border-slate-800 rounded-sm px-2.5 py-1.5 min-w-0">
-              <div className="text-slate-500">binding · stage</div>
+              <div className="text-slate-500">I/O wire digest</div>
+              <div className="text-violet-300 truncate">{formatHex64(activeHwa.algebra.ioWireDigest64)}</div>
+            </div>
+            <div className="bg-[#070a12] border border-slate-800 rounded-sm px-2.5 py-1.5 min-w-0">
+              <div className="text-slate-500">as () · stage</div>
               <div className="text-slate-200 truncate">
-                {formatHex64(activeHwa.algebra.binding64).slice(0, 12)}… · 0x
+                {activeHwa.algebra.resolvesToNil ? '()' : 'OPEN'} · 0x
                 {activeHwa.algebra.stageMask.toString(16).toUpperCase().padStart(2, '0')}
               </div>
             </div>

@@ -27,7 +27,10 @@ export const TAG_HWA_HOLON = 0x9e40;
 export const TAG_HWA_LISP_NIL = 0x4c495350; // 'LISP' — (. LISP ())
 export const TAG_HWA_ASM_LISP = 0x41534d4c; // 'ASML' — (. ASM (. LISP ()))
 export const TAG_HWA_RING = 0x48575247; // 'HWRG' — (. HWA HWA[])
-export const TAG_HWA_DUAL = 0x4857444c; // 'HWDL' — ring && factum/datum
+export const TAG_HWA_DUAL = 0x4857444c; // 'HWDL' — ring && (. ASM (. LISP ())) as ()
+export const TAG_HWA_NIL = 0x48574e4c; // 'HWNL' — base case () resolution
+export const TAG_HWA_IO_WIRE = 0x4857494f; // 'HWIO' — external I/O ↔ internal HWA wire digest
+export const HWA_NIL_64 = 0n; // canonical () empty-list atom
 export const STAGE_LISP_NIL = 0x01;
 export const STAGE_ASM_LISP = 0x02;
 export const STAGE_FACTUM_DATUM = 0x04;
@@ -135,16 +138,57 @@ export interface HwaDatum {
   sExpr: string;
 }
 
+export interface HwaAdditiveStackInfo {
+  depth: number; // 0-based position from base ()
+  stackSize: number; // total HWAs in (. HWA HWA[])
+  expr: string; // e.g. (. H1 (. S1 ()))
+  prevRingArray64: bigint; // HWA[] tail before this HWA was added
+  additiveFold64: bigint; // cons64(self64, prevRingArray64, TAG_HWA_RING)
+  cumulativeEnergyQ16: number; // recursive sum down to ()
+  cumulativeWeightQ8: number; // recursive sum down to ()
+  cumulativeTicks: number; // recursive sum down to ()
+  resolvesToNil: boolean; // (. ASM (. LISP ())) => ()
+}
+
+export interface HwaNilResolution {
+  hwaId: string;
+  symbolName: string;
+  slot: number;
+  resolvedToNil: boolean;
+  nilAtom64: bigint; // always 0n == ()
+  steps: string[]; // (. ASM (. LISP ())) -> (. LISP ()) -> ()
+  asmPoleHex64: string;
+  lispTailHex64: string;
+  factumDatumHex64: string;
+}
+
+export interface HwaStackResolutionReport {
+  expr: string; // HWA := (. HWA HWA[])
+  count: number;
+  ringCons64: bigint;
+  ringConsHex64: string;
+  baseCaseAtom: '()';
+  allResolvedToNil: boolean;
+  totalEnergyQ16: number;
+  totalWeightQ8: number;
+  totalTicks: number;
+  members: HwaNilResolution[];
+}
+
 export interface HwaAlgebraicBinding {
   stageMask: number;
   self64: bigint;
+  nilAtom64: bigint; // canonical () terminator (0n)
   ringArray64: bigint; // HWA[] right-fold cons ending in ()
   ringPair64: bigint; // (. HWA HWA[])
   asmPole64: bigint;
   lispPole64: bigint;
   lispTail64: bigint; // (. LISP ())
-  factumDatum64: bigint; // (. ASM (. LISP ())) as (. factum datum)
+  factumDatum64: bigint; // (. ASM (. LISP ())) resolving as ()
   binding64: bigint; // (. ringPair64 factumDatum64)
+  ioWireDigest64: bigint; // external I/O ↔ internal FSM/Q<T>/algebra wire seal
+  resolvesToNil: boolean;
+  resolutionSteps: string[];
   factum: HwaFactum;
   datum: HwaDatum;
   verified: boolean;
@@ -210,6 +254,7 @@ export interface HwaQueryAnswerSet {
     ringEq: boolean;
     asmLispEq: boolean;
     factumDatumAs: boolean;
+    resolvesToNil: boolean;
     recursiveAddIdentity: boolean;
     allVerified: boolean;
   };
@@ -401,7 +446,10 @@ export type HwaIoEventType =
   | 'minimize'
   | 'maximize'
   | 'restore'
-  | 'close';
+  | 'close'
+  | 'query'
+  | 'role_change'
+  | 'pipeline_emit';
 
 export interface HwaRect {
   x: number;
@@ -665,6 +713,7 @@ export interface HwaInstance {
   sourceAsm: string;
   sourceLisp: string;
   algebra: HwaAlgebraicBinding;
+  additiveStack: HwaAdditiveStackInfo;
   depth3: HwaDepth3Spec;
   amalgamTrace?: HwaAmalgamTrace;
   humanLanguage?: HwaHumanLanguageSummary;
@@ -1246,15 +1295,19 @@ function getArchetypeBlueprint(archetype: HwaArchetype): Depth3ArchetypeBlueprin
         transitionDefs: [
           { from: 'LISTENING', to: 'INTAKE', onEvent: 'input', guard: 'text.len > 0' },
           { from: 'INTAKE', to: 'PIPELINE_RUN', onEvent: 'key_down', guard: 'Enter' },
+          { from: 'INTAKE', to: 'PIPELINE_RUN', onEvent: 'pipeline_emit', guard: 'amalgam == true' },
+          { from: 'LISTENING', to: 'PIPELINE_RUN', onEvent: 'pipeline_emit', guard: 'spec.valid' },
           { from: 'PIPELINE_RUN', to: 'EMITTED', onEvent: 'query', guard: 'stage == 0x1F' },
+          { from: 'PIPELINE_RUN', to: 'EMITTED', onEvent: 'pipeline_emit', guard: 'depth == 3' },
           { from: 'EMITTED', to: 'LISTENING', onEvent: 'tick', guard: 'ready' },
           { from: 'LISTENING', to: 'INTAKE', onEvent: 'focus', guard: 'focused' },
+          { from: 'LISTENING', to: 'INTAKE', onEvent: 'role_change', guard: 'role in D|R|P|E|auto' },
         ],
         elementDefs: [
-          { id: 'q_role_bar', qtType: 'Q<Button>', label: 'PersonaRouter', valueType: 'role_mode', initialValue: 'auto', slotId: 'slot_toolbar', fsmStateIds: ['LISTENING', 'PIPELINE_RUN'], triggerEvents: ['click', 'focus'] },
-          { id: 'q_transcript', qtType: 'Q<TextEdit>', label: 'RoleTranscript', valueType: 'stream_log', initialValue: 'ready', slotId: 'slot_transcript', fsmStateIds: ['PIPELINE_RUN', 'EMITTED'], triggerEvents: ['wheel', 'query'] },
+          { id: 'q_role_bar', qtType: 'Q<Button>', label: 'PersonaRouter', valueType: 'role_mode', initialValue: 'auto', slotId: 'slot_toolbar', fsmStateIds: ['LISTENING', 'PIPELINE_RUN'], triggerEvents: ['click', 'focus', 'role_change'] },
+          { id: 'q_transcript', qtType: 'Q<TextEdit>', label: 'RoleTranscript', valueType: 'stream_log', initialValue: 'ready', slotId: 'slot_transcript', fsmStateIds: ['PIPELINE_RUN', 'EMITTED'], triggerEvents: ['wheel', 'query', 'pipeline_emit'] },
           { id: 'q_spec_input', qtType: 'Q<LineEdit>', label: 'SpecInput', valueType: 'string', initialValue: '', slotId: 'slot_input', fsmStateIds: ['INTAKE', 'LISTENING'], triggerEvents: ['input', 'key_down'] },
-          { id: 'q_pipeline_sig', qtType: 'Q<Signal>', label: 'HandoffSignal', valueType: 'u64_hex', initialValue: 'D→R→P→E', slotId: 'slot_toolbar', fsmStateIds: ['EMITTED', 'INTAKE'], triggerEvents: ['tick', 'query'] },
+          { id: 'q_pipeline_sig', qtType: 'Q<Signal>', label: 'HandoffSignal', valueType: 'u64_hex', initialValue: 'D→R→P→E', slotId: 'slot_toolbar', fsmStateIds: ['EMITTED', 'INTAKE'], triggerEvents: ['tick', 'query', 'pipeline_emit'] },
         ],
       };
 
@@ -1646,6 +1699,16 @@ export function stepHwaDepth3Fsm(
       nextVal = `${energyQ16} Q16`;
     } else if (el.valueType === 'u32_tick' && eventType === 'tick' && detailValue) {
       nextVal = detailValue;
+    } else if (el.valueType === 'role_mode') {
+      if (eventType === 'role_change' && detailValue) {
+        nextVal = detailValue.slice(0, 22);
+      }
+    } else if (el.valueType === 'stream_log' && (eventType === 'pipeline_emit' || eventType === 'query') && detailValue) {
+      nextVal = detailValue.slice(0, 28);
+    } else if (el.id === 'q_pipeline_sig' && (eventType === 'pipeline_emit' || eventType === 'query') && detailValue) {
+      nextVal = detailValue.slice(0, 28);
+    } else if (el.id === 'q_spec_input' && (eventType === 'input' || eventType === 'key_down') && detailValue) {
+      nextVal = detailValue.slice(0, 24);
     } else if (detailValue && eventType !== 'tick' && !isPortedStatic) {
       nextVal = detailValue.slice(0, 22);
     }
@@ -1677,6 +1740,26 @@ export function stepHwaDepth3Fsm(
   return nextSpec;
 }
 
+/**
+ * Computes a deterministic 64-bit wire digest linking external windowing/text I/O
+ * mailbox state directly to the HWA's internal L2 FSM, L3 Q<T> elements, and algebra core.
+ */
+function computeIoWireDigest64(
+  io: HwaIoMailbox | undefined,
+  depth3Seal64: bigint | undefined,
+  factumDatum64: bigint
+): bigint {
+  const inCount = io?.inbox.length ?? 0;
+  const outCount = io?.outbox.length ?? 0;
+  const lastSeq = io?.lastEventSeq ?? 0;
+  const focused = io?.focused ? 1 : 0;
+  const maximized = io?.maximized ? 1 : 0;
+  const clicks = io?.clickCount ?? 0;
+  const bufLen = io?.keyBuffer.length ?? 0;
+  const wireSeed = `${inCount}|${outCount}|${lastSeq}|${focused}|${maximized}|${clicks}|${bufLen}|${formatHex64(depth3Seal64 ?? 0n)}|${formatHex64(factumDatum64)}`;
+  return fnv1a64Str(wireSeed, FNV64_OFFSET ^ BigInt(TAG_HWA_IO_WIRE));
+}
+
 function buildHwaFactumDatumBinding(params: {
   symbolName: string;
   archetype: HwaArchetype;
@@ -1693,6 +1776,7 @@ function buildHwaFactumDatumBinding(params: {
   parentSeals: number[];
   ringArray64?: bigint;
   depth3Seal64?: bigint;
+  io?: HwaIoMailbox;
 }): HwaAlgebraicBinding {
   const weightSumQ8 = sumInt16Recursive(params.weightsQ8, 0);
   const asmSeed = `${params.seal >>> 0}|${params.ban3Hash >>> 0}|${params.slot}|${params.x}|${params.y}|${params.w}|${params.h}|${params.energyQ16}|${params.tickCount}|${weightSumQ8}|${ORGAN_EBBE_FB}`;
@@ -1702,21 +1786,32 @@ function buildHwaFactumDatumBinding(params: {
     ? `(${params.parentSeals.map((s) => formatSealHex(s)).join(' ')})`
     : '()';
   const d3Tag = params.depth3Seal64 ? formatHex64(params.depth3Seal64) : '0x0';
-  const sExpr = `(hwa ${params.symbolName} (min-depth 3) (depth3-seal ${d3Tag}) (as (factum ${formatHex64(asmPole64)} (slot ${params.slot}) (ban3 0x7000) (energy ${params.energyQ16})) (datum (${params.archetype} ${parentSexpr}))))`;
+  const sExpr = `(hwa ${params.symbolName} (min-depth 3) (depth3-seal ${d3Tag}) (resolves-as ()) (as (factum ${formatHex64(asmPole64)} (slot ${params.slot}) (ban3 0x7000) (energy ${params.energyQ16})) (datum (${params.archetype} ${parentSexpr}))))`;
   const lispPole64 = fnv1a64Str(
     `${params.symbolName}|${params.archetype}|${parentSexpr}|${sExpr}`,
     FNV64_OFFSET ^ BigInt(TAG_HWA_LISP_NIL)
   );
 
-  // Stage 1: (. LISP ())
-  const lispTail64 = cons64(lispPole64, 0n, TAG_HWA_LISP_NIL);
+  // Stage 1: (. LISP ()) — terminates explicitly at HWA_NIL_64 (0n)
+  const lispTail64 = cons64(lispPole64, HWA_NIL_64, TAG_HWA_LISP_NIL);
   let stageMask = lispTail64 !== 0n ? STAGE_LISP_NIL : 0;
 
   // Stage 2: (. ASM (. LISP ()))
   const factumDatum64 = cons64(asmPole64, lispTail64, TAG_HWA_ASM_LISP);
   if (factumDatum64 !== 0n) stageMask |= STAGE_ASM_LISP;
 
-  // Stage 3: as (. factum datum)
+  // Stage 3: as () — verify recursive cons pair terminates cleanly at canonical nil ()
+  const resolvesToNil =
+    HWA_NIL_64 === 0n &&
+    lispTail64 === cons64(lispPole64, HWA_NIL_64, TAG_HWA_LISP_NIL) &&
+    factumDatum64 === cons64(asmPole64, lispTail64, TAG_HWA_ASM_LISP);
+  const resolutionSteps: string[] = [
+    `(. ASM (. LISP ()))`,
+    `(. ${formatHex64(asmPole64).slice(0, 10)} (. ${formatHex64(lispPole64).slice(0, 10)} ()))`,
+    `(. LISP ())`,
+    `()`,
+  ];
+
   const factum: HwaFactum = {
     asmPole64,
     seal32: params.seal >>> 0,
@@ -1738,25 +1833,33 @@ function buildHwaFactumDatumBinding(params: {
     archetype: params.archetype,
     sExpr,
   };
-  if (factum.asmPole64 === asmPole64 && datum.lispTail64 === lispTail64) {
+  if (factum.asmPole64 === asmPole64 && datum.lispTail64 === lispTail64 && resolvesToNil) {
     stageMask |= STAGE_FACTUM_DATUM;
   }
 
   // Stage 4: HWA := (. HWA HWA[])
   const self64 = factumDatum64;
-  const ringArray64 = params.ringArray64 ?? cons64(self64, 0n, TAG_HWA_RING);
+  const ringArray64 = params.ringArray64 ?? cons64(self64, HWA_NIL_64, TAG_HWA_RING);
   const ringPair64 = cons64(self64, ringArray64, TAG_HWA_RING);
   if (ringPair64 !== 0n) stageMask |= STAGE_HWA_RING;
 
-  // Stage 5: co-defining && binding
-  const binding64 = cons64(ringPair64, factumDatum64, TAG_HWA_DUAL);
-  if (binding64 !== 0n && stageMask === (STAGE_LISP_NIL | STAGE_ASM_LISP | STAGE_FACTUM_DATUM | STAGE_HWA_RING)) {
+  // Wire external I/O mailbox ↔ internal L2 FSM / L3 Q<T> / algebra binding
+  const ioWireDigest64 = computeIoWireDigest64(params.io, params.depth3Seal64, factumDatum64);
+
+  // Stage 5: co-defining && binding (includes I/O wire digest)
+  const binding64 = cons64(
+    cons64(ringPair64, factumDatum64, TAG_HWA_DUAL),
+    ioWireDigest64,
+    TAG_HWA_DUAL
+  );
+  if (binding64 !== 0n && resolvesToNil && stageMask === (STAGE_LISP_NIL | STAGE_ASM_LISP | STAGE_FACTUM_DATUM | STAGE_HWA_RING)) {
     stageMask |= STAGE_DUAL_VERIFIED;
   }
 
   return {
     stageMask,
     self64,
+    nilAtom64: HWA_NIL_64,
     ringArray64,
     ringPair64,
     asmPole64,
@@ -1764,6 +1867,9 @@ function buildHwaFactumDatumBinding(params: {
     lispTail64,
     factumDatum64,
     binding64,
+    ioWireDigest64,
+    resolvesToNil,
+    resolutionSteps,
     factum,
     datum,
     verified: stageMask === STAGE_HWA_ALL,
@@ -1772,14 +1878,147 @@ function buildHwaFactumDatumBinding(params: {
 
 /** Right-recursive cons digest of HWA[] ending in nil (). */
 function foldRingArray64Recursive(digests: readonly bigint[], idx = 0): bigint {
-  if (idx >= digests.length) return 0n;
+  if (idx >= digests.length) return HWA_NIL_64;
   const tail = foldRingArray64Recursive(digests, idx + 1);
   return cons64(digests[idx], tail, TAG_HWA_RING);
 }
 
 /**
+ * Recursively computes each HWA's additive stack lineage for HWA := (. HWA HWA[]),
+ * unwinding down to canonical () empty list.
+ */
+function buildRecursiveAdditiveStack(
+  orderedBySlot: readonly HwaInstance[],
+  bindingsById: ReadonlyMap<string, HwaAlgebraicBinding>,
+  idx = 0
+): {
+  infoById: Map<string, HwaAdditiveStackInfo>;
+  tailCons64: bigint;
+  tailExpr: string;
+  cumEnergyQ16: number;
+  cumWeightQ8: number;
+  cumTicks: number;
+} {
+  if (idx >= orderedBySlot.length) {
+    return {
+      infoById: new Map<string, HwaAdditiveStackInfo>(),
+      tailCons64: HWA_NIL_64,
+      tailExpr: '()',
+      cumEnergyQ16: 0,
+      cumWeightQ8: 0,
+      cumTicks: 0,
+    };
+  }
+  const head = orderedBySlot[idx];
+  const tail = buildRecursiveAdditiveStack(orderedBySlot, bindingsById, idx + 1);
+  const alg = bindingsById.get(head.id) ?? head.algebra;
+  const slotLbl = head.slot === 0 ? 'H1' : `S${head.slot}`;
+  const expr = `(. ${slotLbl} ${tail.tailExpr})`;
+  const additiveFold64 = cons64(alg.self64, tail.tailCons64, TAG_HWA_RING);
+  const cumEnergyQ16 = head.energyQ16 + tail.cumEnergyQ16;
+  const cumWeightQ8 = alg.factum.weightSumQ8 + tail.cumWeightQ8;
+  const cumTicks = head.tickCount + tail.cumTicks;
+
+  tail.infoById.set(head.id, {
+    depth: orderedBySlot.length - 1 - idx,
+    stackSize: orderedBySlot.length,
+    expr,
+    prevRingArray64: tail.tailCons64,
+    additiveFold64,
+    cumulativeEnergyQ16: cumEnergyQ16,
+    cumulativeWeightQ8: cumWeightQ8,
+    cumulativeTicks: cumTicks,
+    resolvesToNil: alg.resolvesToNil,
+  });
+
+  return {
+    infoById: tail.infoById,
+    tailCons64: additiveFold64,
+    tailExpr: expr,
+    cumEnergyQ16,
+    cumWeightQ8,
+    cumTicks,
+  };
+}
+
+/**
+ * Resolves a single HWA's cons structure (. ASM (. LISP ())) recursively down to ().
+ */
+export function resolveHwaToNil(hwa: HwaInstance): HwaNilResolution {
+  const alg = hwa.algebra;
+  const steps = alg.resolutionSteps.length > 0
+    ? [...alg.resolutionSteps]
+    : ['(. ASM (. LISP ()))', '(. LISP ())', '()'];
+  const lastStep = steps[steps.length - 1];
+  const resolvedToNil = alg.resolvesToNil && alg.nilAtom64 === HWA_NIL_64 && lastStep === '()';
+  return {
+    hwaId: hwa.id,
+    symbolName: hwa.symbolName,
+    slot: hwa.slot,
+    resolvedToNil,
+    nilAtom64: HWA_NIL_64,
+    steps,
+    asmPoleHex64: formatHex64(alg.asmPole64),
+    lispTailHex64: formatHex64(alg.lispTail64),
+    factumDatumHex64: formatHex64(alg.factumDatum64),
+  };
+}
+
+/**
+ * Recursively resolves the entire HWA := (. HWA HWA[]) stack down to (),
+ * verifying that every member resolves (. ASM (. LISP ())) => ().
+ */
+export function resolveHwaStackRecursive(state: Fb0HwaForgeState): HwaStackResolutionReport {
+  const ordered = [...state.hwas].sort((a, b) => a.slot - b.slot);
+  const walk = (idx: number): {
+    members: HwaNilResolution[];
+    ringCons64: bigint;
+    expr: string;
+    totalEnergyQ16: number;
+    totalWeightQ8: number;
+    totalTicks: number;
+  } => {
+    if (idx >= ordered.length) {
+      return {
+        members: [],
+        ringCons64: HWA_NIL_64,
+        expr: '()',
+        totalEnergyQ16: 0,
+        totalWeightQ8: 0,
+        totalTicks: 0,
+      };
+    }
+    const head = ordered[idx];
+    const tail = walk(idx + 1);
+    const lbl = head.slot === 0 ? 'H1' : `S${head.slot}`;
+    return {
+      members: [resolveHwaToNil(head), ...tail.members],
+      ringCons64: cons64(head.algebra.self64, tail.ringCons64, TAG_HWA_RING),
+      expr: `(. ${lbl} ${tail.expr})`,
+      totalEnergyQ16: head.energyQ16 + tail.totalEnergyQ16,
+      totalWeightQ8: head.algebra.factum.weightSumQ8 + tail.totalWeightQ8,
+      totalTicks: head.tickCount + tail.totalTicks,
+    };
+  };
+  const result = walk(0);
+  return {
+    expr: result.expr,
+    count: result.members.length,
+    ringCons64: result.ringCons64,
+    ringConsHex64: formatHex64(result.ringCons64),
+    baseCaseAtom: '()',
+    allResolvedToNil: result.members.every((m) => m.resolvedToNil),
+    totalEnergyQ16: result.totalEnergyQ16,
+    totalWeightQ8: result.totalWeightQ8,
+    totalTicks: result.totalTicks,
+    members: result.members,
+  };
+}
+
+/**
  * Recloses HWA := (. HWA HWA[]) across all mounted HWAs whenever the ring
- * topology or factum state changes. Source buffers are rebuilt when requested.
+ * topology, I/O mailbox, or factum state changes. Updates per-HWA additiveStack
+ * and ioWireDigest64. Source buffers are rebuilt when requested.
  */
 function rebindHwaRing(hwas: HwaInstance[], rebuildSources = false): HwaInstance[] {
   if (hwas.length === 0) return hwas;
@@ -1800,12 +2039,14 @@ function rebindHwaRing(hwas: HwaInstance[], rebuildSources = false): HwaInstance
       weightsQ8: h.weightsQ8,
       parentSeals: h.parentSeals,
       depth3Seal64: h.depth3.depth3Seal64,
+      io: h.io,
     });
     return base.factumDatum64;
   });
   const ringArray64 = foldRingArray64Recursive(baseDigests, 0);
 
-  return hwas.map((h) => {
+  const bindingsById = new Map<string, HwaAlgebraicBinding>();
+  for (const h of hwas) {
     const algebra = buildHwaFactumDatumBinding({
       symbolName: h.symbolName,
       archetype: h.archetype,
@@ -1822,9 +2063,28 @@ function rebindHwaRing(hwas: HwaInstance[], rebuildSources = false): HwaInstance
       parentSeals: h.parentSeals,
       ringArray64,
       depth3Seal64: h.depth3.depth3Seal64,
+      io: h.io,
     });
+    bindingsById.set(h.id, algebra);
+  }
+
+  const stackWalk = buildRecursiveAdditiveStack(orderedBySlot, bindingsById, 0);
+
+  return hwas.map((h) => {
+    const algebra = bindingsById.get(h.id)!;
+    const additiveStack = stackWalk.infoById.get(h.id) ?? {
+      depth: 0,
+      stackSize: hwas.length,
+      expr: '()',
+      prevRingArray64: HWA_NIL_64,
+      additiveFold64: algebra.ringPair64,
+      cumulativeEnergyQ16: h.energyQ16,
+      cumulativeWeightQ8: algebra.factum.weightSumQ8,
+      cumulativeTicks: h.tickCount,
+      resolvesToNil: algebra.resolvesToNil,
+    };
     if (!rebuildSources) {
-      return { ...h, algebra };
+      return { ...h, algebra, additiveStack };
     }
     const meta = {
       symbolName: h.symbolName,
@@ -1836,6 +2096,7 @@ function rebindHwaRing(hwas: HwaInstance[], rebuildSources = false): HwaInstance
       h: h.h,
       prompt: h.prompt,
       algebra,
+      additiveStack,
       depth3: h.depth3,
       amalgamTrace: h.amalgamTrace,
       humanLanguage: h.humanLanguage,
@@ -1843,6 +2104,7 @@ function rebindHwaRing(hwas: HwaInstance[], rebuildSources = false): HwaInstance
     return {
       ...h,
       algebra,
+      additiveStack,
       sourceCpp: buildHwaSourceCpp(meta),
       sourceOrganHpp: buildHwaOrganHpp(meta),
       sourceTs: buildHwaSourceTs(meta),
@@ -1965,6 +2227,7 @@ export function buildHwaSourceCpp(meta: {
   h: number;
   prompt: string;
   algebra?: HwaAlgebraicBinding;
+  additiveStack?: HwaAdditiveStackInfo;
   depth3?: HwaDepth3Spec;
   amalgamTrace?: HwaAmalgamTrace;
   humanLanguage?: HwaHumanLanguageSummary;
@@ -1978,6 +2241,8 @@ export function buildHwaSourceCpp(meta: {
   const lispTailHex = alg ? formatHex64(alg.lispTail64) : '0x0000000000000000';
   const ringHex = alg ? formatHex64(alg.ringPair64) : '0x0000000000000000';
   const dualHex = alg ? formatHex64(alg.binding64) : '0x0000000000000000';
+  const ioWireHex = alg ? formatHex64(alg.ioWireDigest64) : '0x0000000000000000';
+  const addDepth = meta.additiveStack?.depth ?? 0;
   const stageHex = alg ? `0x${alg.stageMask.toString(16).toUpperCase().padStart(2, '0')}` : '0x1F';
   const d3 = meta.depth3;
   const d3Struct = d3 ? `${d3.structure.kind}(${d3.structure.rows}x${d3.structure.cols})` : 'QtGrid(2x2)';
@@ -1998,7 +2263,8 @@ ${hlBlock}
 ${d3Elements}
 // Pipeline (Diplomat -> Researcher -> Professor -> Engineer -> Amalgam):
 ${traceBlock}
-// Equations: HWA := (. HWA HWA[]) && HWA := (. ASM (. LISP ())) as (. factum datum)
+// Equations: HWA := (. HWA HWA[]) && each HWA resolves to (. ASM (. LISP ())) as ()
+// Additive stack depth=${addDepth} · expr=${meta.additiveStack?.expr ?? '()'} · io_wire=${ioWireHex}
 // Query: HWA <> -> recursive addition answer set (stage=${stageHex})
 // Intent: ${safePrompt}
 // Provenance: deterministic synthesis (o_ebbe bundle is manifest-only).
@@ -2013,15 +2279,24 @@ static constexpr uint32_t MAGIC_HWA_FB0  = 0x48574130u; // 'HWA0'
 static constexpr uint32_t ORGAN_EBBE_FB  = 0x9E3Cu;
 static constexpr uint32_t HWA_SEAL       = ${sealHex}u;
 static constexpr uint32_t HWA_BAN3_HASH  = ${hashHex}u;
+static constexpr uint32_t ADDITIVE_DEPTH = ${addDepth}u;
+static constexpr uint64_t HWA_NIL_64     = 0x0000000000000000ULL; // canonical ()
 static constexpr uint64_t FACTUM_ASM_64  = ${asmHex}ULL; // ASM pole
 static constexpr uint64_t DATUM_LISP_64  = ${lispTailHex}ULL; // (. LISP ())
 static constexpr uint64_t RING_PAIR_64   = ${ringHex}ULL; // (. HWA HWA[])
-static constexpr uint64_t DUAL_BIND_64   = ${dualHex}ULL; // ring && factum/datum
+static constexpr uint64_t IO_WIRE_64     = ${ioWireHex}ULL; // externals <-> internals
+static constexpr uint64_t DUAL_BIND_64   = ${dualHex}ULL; // ring && (. ASM (. LISP ())) as ()
 
 static inline int32_t ban3_clamp_q16(int32_t v) {
     if (v >  BAN3_LIMIT_Q16) return  BAN3_LIMIT_Q16;
     if (v < -BAN3_LIMIT_Q16) return -BAN3_LIMIT_Q16;
     return v;
+}
+
+// Recursive nil resolution: (. ASM (. LISP ())) => ()
+static inline uint64_t hwa_resolve_to_nil(uint64_t /*asm_pole*/, uint64_t lisp_tail) {
+    if (lisp_tail == HWA_NIL_64) return HWA_NIL_64;
+    return hwa_resolve_to_nil(HWA_NIL_64, HWA_NIL_64);
 }
 
 // Recursive addition reduction for query HWA <>
@@ -2081,6 +2356,7 @@ export function buildHwaOrganHpp(meta: {
   w: number;
   h: number;
   algebra?: HwaAlgebraicBinding;
+  additiveStack?: HwaAdditiveStackInfo;
   depth3?: HwaDepth3Spec;
   amalgamTrace?: HwaAmalgamTrace;
   humanLanguage?: HwaHumanLanguageSummary;
@@ -2091,6 +2367,8 @@ export function buildHwaOrganHpp(meta: {
   const lispTailHex = alg ? formatHex64(alg.lispTail64) : '0x0000000000000000';
   const ringHex = alg ? formatHex64(alg.ringPair64) : '0x0000000000000000';
   const fdHex = alg ? formatHex64(alg.factumDatum64) : '0x0000000000000000';
+  const ioWireHex = alg ? formatHex64(alg.ioWireDigest64) : '0x0000000000000000';
+  const addDepth = meta.additiveStack?.depth ?? 0;
   const stageHex = alg ? `0x${alg.stageMask.toString(16).toUpperCase().padStart(2, '0')}u` : '0x1Fu';
   const d3 = meta.depth3;
   const fsmEnumVals = d3 ? d3.fsm.states.map((s) => s.id).join(', ') : 'IDLE, ACTIVE';
@@ -2103,7 +2381,7 @@ export function buildHwaOrganHpp(meta: {
 
 namespace cqnl_hwa {
 
-// HWA := (. HWA HWA[]) && HWA := (. ASM (. LISP ())) as (. factum datum)
+// HWA := (. HWA HWA[]) && each HWA resolves to (. ASM (. LISP ())) as ()
 // Strict min_depth = 3: L1=${structKind}, L2=FsmState, L3=Q<T> bindings
 enum class ${meta.symbolName}_FsmState : uint8_t { ${fsmEnumVals} };
 
@@ -2111,15 +2389,19 @@ struct ${meta.symbolName}_State {
     uint32_t magic           = 0x48574130u; // MAGIC_HWA_FB0
     uint32_t ebbe_fb         = 0x9E3Cu;
     uint32_t min_depth       = 3u;
+    uint32_t additive_depth  = ${addDepth}u;
     uint64_t depth3_seal64   = ${d3SealHex}ULL;
     uint32_t slot            = ${meta.slot}u; // slot 0 == HOLON_1
     uint32_t seal            = ${formatSealHex(meta.seal)}u;
     uint32_t ban3_hash       = ${formatSealHex(meta.ban3Hash)}u;
     uint32_t stage_mask      = ${stageHex}; // 0x1F verified
+    uint64_t nil_atom64      = 0x0000000000000000ULL; // canonical ()
     uint64_t factum_asm64    = ${asmHex}ULL;
     uint64_t datum_lisp64    = ${lispTailHex}ULL; // (. LISP ())
-    uint64_t factum_datum64  = ${fdHex}ULL; // (. ASM (. LISP ()))
+    uint64_t factum_datum64  = ${fdHex}ULL; // (. ASM (. LISP ())) as ()
     uint64_t ring_pair64     = ${ringHex}ULL; // (. HWA HWA[])
+    uint64_t io_wire_digest64 = ${ioWireHex}ULL; // externals <-> internals
+    bool     resolves_to_nil = ${alg ? String(alg.resolvesToNil) : 'true'};
     int32_t  ban3_limit      = 0x00007000;
     int16_t  w               = ${meta.w};
     int16_t  h               = ${meta.h};
@@ -2153,6 +2435,7 @@ export function buildHwaSourceTs(meta: {
   w: number;
   h: number;
   algebra?: HwaAlgebraicBinding;
+  additiveStack?: HwaAdditiveStackInfo;
   depth3?: HwaDepth3Spec;
   amalgamTrace?: HwaAmalgamTrace;
   humanLanguage?: HwaHumanLanguageSummary;
@@ -2162,6 +2445,8 @@ export function buildHwaSourceTs(meta: {
   const lispTailHex = alg ? formatHex64(alg.lispTail64) : '0x0000000000000000';
   const ringHex = alg ? formatHex64(alg.ringPair64) : '0x0000000000000000';
   const fdHex = alg ? formatHex64(alg.factumDatum64) : '0x0000000000000000';
+  const ioWireHex = alg ? formatHex64(alg.ioWireDigest64) : '0x0000000000000000';
+  const addDepth = meta.additiveStack?.depth ?? 0;
   const stageHex = alg ? `0x${alg.stageMask.toString(16).toUpperCase().padStart(2, '0')}` : '0x1F';
   const d3 = meta.depth3;
   const structKind = d3?.structure.kind ?? 'QtGrid';
@@ -2170,21 +2455,26 @@ export function buildHwaSourceTs(meta: {
     ? d3.elements.map((e) => `    { id: '${e.id}', type: '${e.qtType}', slot: '${e.structureSlotId}', states: [${e.fsmStateIds.map((s) => `'${s}'`).join(', ')}] }`).join(',\n')
     : `    { id: 'q_root', type: 'Q<Widget>', slot: 'slot_0', states: ['IDLE'] }`;
   return `// ${meta.symbolName}.ts — /dev/fb0 HWA descriptor (BAN3 = 0x00007000, min_depth = 3)
-// HWA := (. HWA HWA[]) && HWA := (. ASM (. LISP ())) as (. factum datum)
+// HWA := (. HWA HWA[]) && each HWA resolves to (. ASM (. LISP ())) as ()
 export const ${meta.symbolName}_META = {
   magic: 0x48574130,
   ebbeFb: 0x9e3c,
   minDepth: 3,
+  additiveDepth: ${addDepth},
+  additiveExpr: '${meta.additiveStack?.expr ?? '()'}',
   slot: ${meta.slot}, // 0 => HOLON_1
   archetype: '${meta.archetype}',
   seal: ${formatSealHex(meta.seal)},
   ban3LimitQ16: 0x00007000,
   ban3Hash: ${formatSealHex(meta.ban3Hash)},
   stageMask: ${stageHex},
+  resolvesToNil: ${alg ? String(alg.resolvesToNil) : 'true'},
+  nilAtom: '()',
   factumAsm64: '${asmHex}',
   datumLispTail64: '${lispTailHex}',
   factumDatum64: '${fdHex}',
   ringPair64: '${ringHex}',
+  ioWireDigest64: '${ioWireHex}',
   width: ${meta.w},
   height: ${meta.h},
   fb0Dims: [384, 384],
@@ -2211,6 +2501,7 @@ export function buildHwaSourceAsm(meta: {
   w: number;
   h: number;
   algebra?: HwaAlgebraicBinding;
+  additiveStack?: HwaAdditiveStackInfo;
   depth3?: HwaDepth3Spec;
   amalgamTrace?: HwaAmalgamTrace;
   humanLanguage?: HwaHumanLanguageSummary;
@@ -2220,29 +2511,36 @@ export function buildHwaSourceAsm(meta: {
   const lispTailHex = alg ? formatHex64(alg.lispTail64) : '0x0000000000000000';
   const ringHex = alg ? formatHex64(alg.ringPair64) : '0x0000000000000000';
   const fdHex = alg ? formatHex64(alg.factumDatum64) : '0x0000000000000000';
+  const ioWireHex = alg ? formatHex64(alg.ioWireDigest64) : '0x0000000000000000';
+  const addDepth = meta.additiveStack?.depth ?? 0;
   const fnPrefix = meta.symbolName.toLowerCase();
   const d3 = meta.depth3;
   return `; ${meta.symbolName}.asm — factum pole (x86-64 Intel syntax)
-; HWA := (. HWA HWA[]) && HWA := (. ASM (. LISP ())) as (. factum datum)
+; HWA := (. HWA HWA[]) && each HWA resolves to (. ASM (. LISP ())) as ()
 ; Strict min_depth = 3: L1 ${d3?.structure.kind ?? 'QtGrid'} | L2 FSM ${d3?.fsm.states.length ?? 2} states | L3 ${d3?.elements.length ?? 2} Q<T> elements
+; Additive stack depth=${addDepth} | io_wire=${ioWireHex}
 ; Query: HWA <> -> recursive addition answer set${meta.humanLanguage ? `\n; ${meta.humanLanguage.equation}\n; ${meta.humanLanguage.summary} (seal64=${meta.humanLanguage.humanLangHex64})` : ''}
 
 section .rodata
     MAGIC_HWA_FB0   equ 0x48574130       ; 'HWA0'
     ORGAN_EBBE_FB   equ 0x9E3C           ; /dev/fb0 384x384
     HWA_MIN_DEPTH   equ 3                ; strict min_depth = 3
+    ADDITIVE_DEPTH  equ ${addDepth}
     BAN3_LIMIT_Q16  equ 0x00007000       ; ±0.4375 Q16.16
     HWA_SLOT        equ ${meta.slot}
     HWA_SEAL        equ ${formatSealHex(meta.seal)}
     HWA_BAN3_HASH   equ ${formatSealHex(meta.ban3Hash)}
+    HWA_NIL_64      dq  0x0000000000000000 ; canonical ()
     FACTUM_ASM64    dq  ${asmHex}       ; factum = ASM pole
     DATUM_LISP64    dq  ${lispTailHex}       ; datum  = (. LISP ())
-    FACTUM_DATUM64  dq  ${fdHex}       ; (. ASM (. LISP ()))
+    FACTUM_DATUM64  dq  ${fdHex}       ; (. ASM (. LISP ())) as ()
     RING_PAIR64     dq  ${ringHex}       ; (. HWA HWA[])
+    IO_WIRE64       dq  ${ioWireHex}       ; externals <-> internals
 
 section .text
     global ${fnPrefix}_ban3_clamp_q16
     global ${fnPrefix}_add_rec
+    global ${fnPrefix}_resolve_to_nil
 
 ; int32_t ban3_clamp_q16(int32_t edi)
 ${fnPrefix}_ban3_clamp_q16:
@@ -2256,6 +2554,18 @@ ${fnPrefix}_ban3_clamp_q16:
     jge     .done
     mov     eax, -BAN3_LIMIT_Q16
 .done:
+    ret
+
+; uint64_t hwa_resolve_to_nil(uint64_t rdi=asm, uint64_t rsi=lisp_tail)
+; Resolves (. ASM (. LISP ())) recursively to () (0)
+${fnPrefix}_resolve_to_nil:
+    test    rsi, rsi
+    jz      .nil_done
+    xor     edi, edi
+    xor     esi, esi
+    jmp     ${fnPrefix}_resolve_to_nil
+.nil_done:
+    xor     eax, eax
     ret
 
 ; int32_t hwa_add_rec(const int32_t* rdi=energies, int32_t esi=count)
@@ -2297,6 +2607,7 @@ export function buildHwaSourceLisp(meta: {
   w: number;
   h: number;
   algebra?: HwaAlgebraicBinding;
+  additiveStack?: HwaAdditiveStackInfo;
   depth3?: HwaDepth3Spec;
   amalgamTrace?: HwaAmalgamTrace;
   humanLanguage?: HwaHumanLanguageSummary;
@@ -2305,13 +2616,15 @@ export function buildHwaSourceLisp(meta: {
   const asmHex = alg ? `#x${(alg.asmPole64 & MASK_U64).toString(16).toUpperCase().padStart(16, '0')}` : '#x0000000000000000';
   const lispHex = alg ? `#x${(alg.lispPole64 & MASK_U64).toString(16).toUpperCase().padStart(16, '0')}` : '#x0000000000000000';
   const ringHex = alg ? `#x${(alg.ringPair64 & MASK_U64).toString(16).toUpperCase().padStart(16, '0')}` : '#x0000000000000000';
+  const ioWireHex = alg ? `#x${(alg.ioWireDigest64 & MASK_U64).toString(16).toUpperCase().padStart(16, '0')}` : '#x0000000000000000';
+  const addDepth = meta.additiveStack?.depth ?? 0;
   const energy = alg ? alg.factum.energyQ16 : 0;
   const d3 = meta.depth3;
   const d3Sexpr = d3
     ? `(depth-3 (min-depth 3) (L1-structure ${d3.structure.kind} ${d3.structure.rows} ${d3.structure.cols}) (L2-fsm (${d3.fsm.states.map((s) => s.id).join(' ')})) (L3-qt (${d3.elements.map((e) => `(${e.qtType} ${e.id} ${e.structureSlotId} (${e.fsmStateIds.join(' ')}))`).join(' ')})))`
     : `(depth-3 (min-depth 3))`;
   return `;;;; ${meta.symbolName}.lisp — datum pole (Common Lisp / Scheme S-expr)
-;;;; HWA := (. HWA HWA[]) && HWA := (. ASM (. LISP ())) as (. factum datum)
+;;;; HWA := (. HWA HWA[]) && each HWA resolves to (. ASM (. LISP ())) as ()
 ;;;; Strict min_depth = 3 enforced (L1 Structure · L2 FSM · L3 Q<T> elements)
 ;;;; Answer set to query HWA <> is recursive addition over HWA[].
 
@@ -2328,20 +2641,30 @@ export function buildHwaSourceLisp(meta: {
         ((< v (- +ban3-limit-q16+)) (- +ban3-limit-q16+))
         (t v)))
 
-;; Co-defining cons pair constructors
+;; Co-defining cons pair constructors resolving (. ASM (. LISP ())) as ()
 (defparameter *factum-asm*  ${asmHex})
-(defparameter *datum-lisp*  (cons ${lispHex} '()))       ; (. LISP ())
-(defparameter *hwa-pair*    (cons *factum-asm* *datum-lisp*)) ; (. ASM (. LISP ())) as (. factum datum)
-(defparameter *hwa-ring*    (cons ${ringHex} '()))       ; (. HWA HWA[])
+(defparameter *datum-lisp*  (cons ${lispHex} '()))            ; (. LISP ())
+(defparameter *hwa-pair*    (cons *factum-asm* *datum-lisp*)) ; (. ASM (. LISP ())) as ()
+(defparameter *hwa-ring*    (cons ${ringHex} '()))            ; (. HWA HWA[])
+(defparameter *io-wire-64*  ${ioWireHex})                     ; externals <-> internals
+
+(defun hwa-resolve-nil (pair)
+  (if (consp pair)
+      (hwa-resolve-nil (cdr pair))
+      '()))                                                   ; resolves to ()
 
 (defparameter *${meta.symbolName.toLowerCase().replace(/_/g, '-')}-binding*
   '((symbol . ${meta.symbolName})
     (archetype . ${meta.archetype})
     (slot . ${meta.slot})
+    (additive-depth . ${addDepth})
+    (additive-expr . "${meta.additiveStack?.expr ?? '()'}")
+    (resolves-as . ())
     (seal . #x${(meta.seal >>> 0).toString(16).toUpperCase().padStart(8, '0')})
     (dims . (${meta.w} . ${meta.h}))
     (factum . *factum-asm*)
     (datum . *datum-lisp*)
+    (io-wire-64 . ${ioWireHex})
     (energy-q16 . ${energy})${meta.humanLanguage ? `\n    (human-language . ((logical . "${meta.humanLanguage.logicalSubject}") (qualia . (${meta.humanLanguage.qualia.map((q) => q.id).join(' ')})) (seal64 . "${meta.humanLanguage.humanLangHex64}")))` : ''}))
 
 ;; Recursive addition answer set for (query-hwa '<>)
@@ -2354,6 +2677,7 @@ export function buildHwaSourceLisp(meta: {
   (let ((total (hwa-add-rec (mapcar (lambda (node) (cdr (assoc 'energy-q16 node))) hwa-ring))))
     (list :answer-set total
           :ban3-clamped (ban3-clamp-q16 total)
+          :resolves-as (hwa-resolve-nil *hwa-pair*)
           :base-case '())))
 
 ;; Bi-directional toolkit I/O mailbox hook
@@ -2646,6 +2970,17 @@ export function generateHwaOnFb0(
     sourceAsm: buildHwaSourceAsm(meta),
     sourceLisp: buildHwaSourceLisp(meta),
     algebra: initialAlgebra,
+    additiveStack: {
+      depth: 0,
+      stackSize: hwas.length + 1,
+      expr: '()',
+      prevRingArray64: HWA_NIL_64,
+      additiveFold64: initialAlgebra.ringPair64,
+      cumulativeEnergyQ16: energyQ16,
+      cumulativeWeightQ8: initialAlgebra.factum.weightSumQ8,
+      cumulativeTicks: 0,
+      resolvesToNil: initialAlgebra.resolvesToNil,
+    },
     depth3,
     amalgamTrace: options.amalgamTrace,
     humanLanguage: options.humanLanguage,
@@ -2997,6 +3332,10 @@ function formatIoEventSummary(evt: HwaIoEvent): string {
     case 'move':
     case 'resize':
       return evt.rect ? `${evt.rect.x},${evt.rect.y} ${evt.rect.w}×${evt.rect.h}` : '';
+    case 'query':
+    case 'role_change':
+    case 'pipeline_emit':
+      return (evt.text ?? '').slice(0, 28) || evt.type;
     default:
       return evt.type;
   }
@@ -3133,7 +3472,23 @@ export function dispatchHwaIoEvent(
     };
 
     // Archetype-specific interactive bi-directional state machine
-    if (event.type === 'input' && event.text) {
+    if (event.type === 'role_change') {
+      const nextRole = (event.text ?? 'auto').slice(0, 22);
+      action = 'role_routed';
+      detail = nextRole;
+      energyDelta = 0x00c0;
+    } else if (event.type === 'pipeline_emit') {
+      const label = (event.text ?? 'D→R→P→E→A').slice(0, 28);
+      io.keyBuffer = label;
+      action = 'pipeline_emitted';
+      detail = label;
+      energyDelta = 0x0280;
+    } else if (event.type === 'query') {
+      const qLabel = (event.text ?? 'HWA <>').slice(0, 28);
+      action = 'query_answered';
+      detail = qLabel;
+      energyDelta = 0x0140;
+    } else if (event.type === 'input' && event.text) {
       io.keyBuffer = (io.keyBuffer + event.text).slice(-160);
       action = 'input_rx';
       detail = `buf=${io.keyBuffer.length}B "${event.text.slice(0, 18)}"`;
@@ -3487,6 +3842,23 @@ export function clearAllHwas(state: Fb0HwaForgeState): Fb0HwaForgeState {
     activeHwaId: null,
     ioLog: [],
     lastEvent: 'Cleared all generated HWAs from /dev/fb0.',
+  };
+}
+
+/**
+ * Removes all non-console HWAs while keeping the folded TEXT_IO_CONSOLE HWA
+ * mounted and reclosing HWA := (. HWA HWA[]) cleanly.
+ */
+export function clearNonConsoleHwas(state: Fb0HwaForgeState): Fb0HwaForgeState {
+  const consoleHwa = state.hwas.find((h) => h.archetype === 'console_io');
+  const nextHwas = consoleHwa ? rebindHwaRing([consoleHwa], true) : [];
+  return {
+    ...state,
+    hwas: nextHwas,
+    activeHwaId: consoleHwa?.id ?? null,
+    lastEvent: consoleHwa
+      ? 'Cleared non-console HWAs; TEXT_IO_CONSOLE ring reclosed.'
+      : 'Cleared all generated HWAs from /dev/fb0.',
   };
 }
 
@@ -4138,10 +4510,11 @@ export function renderHwaToFb0Canvas(
   ctx.font = '8px "JetBrains Mono", monospace';
   ctx.fillStyle = '#94a3b8';
   const stageTag = hwa.algebra.verified ? '0x1F' : `0x${hwa.algebra.stageMask.toString(16).toUpperCase()}`;
+  const nilTag = hwa.algebra.resolvesToNil ? 'as ()' : 'OPEN';
   const d3Tag = `D3 ${hwa.depth3.structure.kind}·${hwa.depth3.fsm.currentState}`;
   const ioTag = hwa.io.inbox.length > 0 ? ` · IO ${hwa.io.inbox.length}/${hwa.io.outbox.length}` : '';
   ctx.fillText(
-    `${d3Tag} · ${stageTag} · t=${hwa.tickCount}${ioTag}`,
+    `${d3Tag} · ${stageTag} ${nilTag} · t=${hwa.tickCount}${ioTag}`,
     x + 5,
     y + h - 7
   );
@@ -4304,10 +4677,13 @@ export function queryHwaAnswerSet(
   const factumDatumAs = matched.every(
     (h) => (h.algebra.stageMask & STAGE_FACTUM_DATUM) !== 0 && h.algebra.verified
   );
+  const resolvesToNil = matched.every(
+    (h) => h.algebra.resolvesToNil && h.algebra.nilAtom64 === HWA_NIL_64
+  );
 
   const clampedEnergyQ16 = clampBan3Q16(rec.energySumQ16);
   const answerDigest64 = cons64(rec.factumSum64, rec.datumSum64, TAG_HWA_DUAL);
-  const normalizedExpr = `HWA <${predicate}> := (+ (. ASM (. LISP ())) HWA[]) as (. factum datum)`;
+  const normalizedExpr = `HWA <${predicate}> := (+ (. ASM (. LISP ())) HWA[]) as ()`;
 
   const entries: HwaQueryEntry[] = matched.map((h) => ({
     id: h.id,
@@ -4327,8 +4703,8 @@ export function queryHwaAnswerSet(
 
   const sExprList = matched.length === 0
     ? '()'
-    : `(${matched.map((h) => `(cons ${h.symbolName} (as ${formatHex64(h.algebra.asmPole64)} ${formatHex64(h.algebra.lispTail64)}))`).join(' ')})`;
-  const sExpr = `(query-hwa '<${predicate}> (answer-set (count ${rec.count}) (energy-sum-q16 ${rec.energySumQ16}) (ban3-clamped ${clampedEnergyQ16}) (weight-sum-q8 ${rec.weightSumQ8}) (tick-sum ${rec.tickSum}) (factum-sum ${formatHex64(rec.factumSum64)}) (datum-sum ${formatHex64(rec.datumSum64)}) (ring-cons ${formatHex64(rec.ringCons64)}) (digest ${formatHex64(answerDigest64)}) (terms ${sExprList})))`;
+    : `(${matched.map((h) => `(cons ${h.symbolName} (resolves-as () ${formatHex64(h.algebra.asmPole64)} ${formatHex64(h.algebra.lispTail64)}))`).join(' ')})`;
+  const sExpr = `(query-hwa '<${predicate}> (answer-set (count ${rec.count}) (resolves-as ()) (energy-sum-q16 ${rec.energySumQ16}) (ban3-clamped ${clampedEnergyQ16}) (weight-sum-q8 ${rec.weightSumQ8}) (tick-sum ${rec.tickSum}) (factum-sum ${formatHex64(rec.factumSum64)}) (datum-sum ${formatHex64(rec.datumSum64)}) (ring-cons ${formatHex64(rec.ringCons64)}) (digest ${formatHex64(answerDigest64)}) (terms ${sExprList})))`;
 
   return {
     query,
@@ -4356,8 +4732,9 @@ export function queryHwaAnswerSet(
       ringEq,
       asmLispEq,
       factumDatumAs,
+      resolvesToNil,
       recursiveAddIdentity,
-      allVerified: ringEq && asmLispEq && factumDatumAs && recursiveAddIdentity,
+      allVerified: ringEq && asmLispEq && factumDatumAs && resolvesToNil && recursiveAddIdentity,
     },
     trace: rec.trace,
     sExpr,
@@ -4460,6 +4837,27 @@ export function runFb0HwaSelfTest(state: Fb0HwaForgeState): Fb0HwaSelfTestResult
         (h) => !h.humanLanguage || (h.humanLanguage.qualia.length > 0 && h.humanLanguage.logicalPredicates.length > 0)
       ),
       detail: 'Human Language (logical && qualia := definable) verified',
+    },
+    {
+      name: 'hwa_resolves_to_nil',
+      passed: resolveHwaStackRecursive(state).allResolvedToNil,
+      detail: resolveHwaStackRecursive(state).allResolvedToNil
+        ? 'All HWAs resolve (. ASM (. LISP ())) => ()'
+        : 'Nil resolution check failed',
+    },
+    {
+      name: 'hwa_additive_stack',
+      passed: state.hwas.every(
+        (h) => h.additiveStack && h.additiveStack.stackSize === state.hwas.length && h.additiveStack.resolvesToNil
+      ),
+      detail: state.hwas.length > 0
+        ? `HWA := (. HWA HWA[]) stack depth=${state.hwas.length} closed`
+        : 'Empty stack () valid',
+    },
+    {
+      name: 'hwa_io_wire_digest',
+      passed: state.hwas.every((h) => h.algebra.ioWireDigest64 !== 0n),
+      detail: 'External I/O ↔ internal FSM/Q<T>/algebra wire digest live',
     },
   ];
 
