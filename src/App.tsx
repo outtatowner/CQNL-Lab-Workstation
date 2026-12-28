@@ -26,6 +26,14 @@ import {
   PinchEvent,
 } from './engine/standingWave';
 import {
+  BeSpeakerPersona,
+  BeSpeechOverlayState,
+  EbbeWebAudioBridge,
+  SpeechPlan,
+  buildSpeechOverlayState,
+  compileSpeechPlan,
+} from './engine/ebbeSpeechEngine';
+import {
   createDualHolonState,
   appendFrontalShard,
   stepStormRedux,
@@ -110,6 +118,8 @@ export default function App() {
   const [tesseract, setTesseract] = useState<boolean>(true);
   const [faceWireframe, setFaceWireframe] = useState<boolean>(false);
   const [nonCriticalGraphics, setNonCriticalGraphics] = useState<boolean>(true);
+  const [speechMuted, setSpeechMuted] = useState<boolean>(false);
+  const [liveCaption, setLiveCaption] = useState<string>('');
   const [fb0ClearToken, setFb0ClearToken] = useState<number>(0);
 
   const [draft, setDraft] = useState<string>('');
@@ -164,6 +174,76 @@ export default function App() {
   const activeArchetype = ARCHETYPES.find((a) => a.id === archetypeId) ?? ARCHETYPES[0];
 
   const speakTimeoutRef = useRef<number | null>(null);
+  const audioBridgeRef = useRef<EbbeWebAudioBridge | null>(null);
+  const speechPlanRef = useRef<SpeechPlan | null>(null);
+  const speechStartMsRef = useRef<number>(0);
+  const speechOverlayRef = useRef<BeSpeechOverlayState | null>(null);
+  const speechMutedRef = useRef<boolean>(false);
+  speechMutedRef.current = speechMuted;
+
+  useEffect(() => {
+    audioBridgeRef.current = new EbbeWebAudioBridge();
+    return () => {
+      audioBridgeRef.current?.stop();
+    };
+  }, []);
+
+  const toggleSpeechMuted = useCallback((forced?: boolean) => {
+    setSpeechMuted((prev) => {
+      const next = forced !== undefined ? forced : !prev;
+      audioBridgeRef.current?.setMuted(next);
+      speechMutedRef.current = next;
+      if (speechOverlayRef.current) {
+        speechOverlayRef.current = { ...speechOverlayRef.current, muted: next };
+      }
+      setHwaForge((forgePrev) => ({
+        ...forgePrev,
+        hwas: forgePrev.hwas.map((h) =>
+          h.archetype === 'be_entity'
+            ? { ...h, io: { ...h.io, beMuted: next } }
+            : h
+        ),
+      }));
+      return next;
+    });
+  }, []);
+
+  const speakWithEbbe = useCallback((text: string, persona: BeSpeakerPersona = 'diplomat') => {
+    const clean = text.trim();
+    if (!clean) return;
+    const nowMs = Date.now();
+    const plan = compileSpeechPlan(clean, persona, nowMs);
+    speechPlanRef.current = plan;
+    speechStartMsRef.current = nowMs;
+    const initialOverlay = buildSpeechOverlayState(plan, 0, speechMutedRef.current);
+    speechOverlayRef.current = initialOverlay;
+    setLiveCaption(plan.cleanText);
+    setLipOpen01(initialOverlay.morph.lipOpen01);
+    if (!speechMutedRef.current) {
+      audioBridgeRef.current?.playPlan(plan);
+    }
+    setHwaForge((prev) => {
+      const be = prev.hwas.find((h) => h.archetype === 'be_entity');
+      if (!be) return prev;
+      return {
+        ...prev,
+        hwas: prev.hwas.map((h) =>
+          h.id === be.id
+            ? {
+                ...h,
+                io: {
+                  ...h.io,
+                  beVoiceState: 'vocalizing',
+                  beCaptionText: plan.cleanText,
+                  beLastSpeaker: initialOverlay.speakerLabel,
+                  beMuted: speechMutedRef.current,
+                },
+              }
+            : h
+        ),
+      };
+    });
+  }, []);
 
   const bump = useCallback(() => {
     weightsQ8Ref.current = dualHolonRef.current.frontal.weightsQ8;
@@ -176,6 +256,27 @@ export default function App() {
     const id = window.setInterval(() => {
       const wave = waveRef.current;
       const dh = dualHolonRef.current;
+
+      // Advance native ebbe_voice SpeechPlan in lockstep (even when muted!)
+      const activePlan = speechPlanRef.current;
+      if (activePlan) {
+        const elapsedMs = Date.now() - speechStartMsRef.current;
+        const overlay = buildSpeechOverlayState(activePlan, elapsedMs, speechMutedRef.current);
+        speechOverlayRef.current = overlay;
+        if (overlay.active) {
+          setLipOpen01(overlay.morph.lipOpen01);
+          // Inject live syllable energy into Standing-Wave Converse forward wave ψ+
+          const pulse = overlay.energyQ16;
+          if (pulse !== 0) {
+            const idx = (wave.tickN * 3) % 32;
+            wave.forwardWave[idx] = Math.max(-Q16_BAN3, Math.min(Q16_BAN3, wave.forwardWave[idx] + (pulse >> 2)));
+            wave.forwardWave[idx + 1] = Math.max(-Q16_BAN3, Math.min(Q16_BAN3, wave.forwardWave[idx + 1] + (pulse >> 3)));
+          }
+        } else {
+          setLipOpen01(0.05);
+          speechPlanRef.current = null;
+        }
+      }
 
       reflectFromHolon(wave, dh.frontal.weightsQ8, quire.stateHash);
       stepWaveTick(wave);
@@ -210,34 +311,20 @@ export default function App() {
   }, [activeArchetype.biasQ16]);
 
   const triggerFormantPulse = useCallback(() => {
-    setLipOpen01(0.78);
     if (speakTimeoutRef.current !== null) {
       window.clearTimeout(speakTimeoutRef.current);
     }
-    speakTimeoutRef.current = window.setTimeout(() => setLipOpen01(0.05), 700);
-
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const f0 = 185 + (Math.abs(hud.coherenceQ16) % 160);
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f0, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(f0 * 1.18, ctx.currentTime + 0.18);
-      osc.frequency.exponentialRampToValueAtTime(f0 * 0.92, ctx.currentTime + 0.42);
-      gain.gain.setValueAtTime(0.001, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(0.06, ctx.currentTime + 0.05);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.48);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.5);
-    } catch {
-      // Optional Web Audio synthesis fails silently if blocked
-    }
-  }, [hud.coherenceQ16]);
+    const sample =
+      draft.trim() ||
+      `I am Be, speaking natively through ebbe voice zero x 9 E 3 F as ${activeArchetype.label}.`;
+    const persona: BeSpeakerPersona =
+      archetypeId === 'diplomat' ||
+      archetypeId === 'engineer' ||
+      archetypeId === 'professor'
+        ? archetypeId
+        : 'diplomat';
+    speakWithEbbe(sample, persona);
+  }, [draft, activeArchetype.label, archetypeId, speakWithEbbe]);
 
   const handleSend = useCallback(() => {
     if (!draft.trim()) return;
@@ -370,6 +457,9 @@ export default function App() {
     if (result.requestedNcpGraphics !== undefined) {
       setNonCriticalGraphics(result.requestedNcpGraphics);
     }
+    if (result.requestedSpeechMuted !== undefined) {
+      toggleSpeechMuted(result.requestedSpeechMuted);
+    }
     if (result.nextSpecHistory !== undefined) {
       setPendingSpecTurns(result.nextSpecHistory);
     }
@@ -377,6 +467,19 @@ export default function App() {
       const nextStatus = populateGgufProfile(dualHolonRef.current, result.requestedProfileId);
       setGgufStatus(nextStatus);
       bump();
+    }
+    // Speak reply via native ebbe_voice organ engine (captions stay synced even when muted)
+    const speechText = result.requestedSpeechText ?? result.reply;
+    const speechPersona: BeSpeakerPersona =
+      result.speaker === 'diplomat' ||
+      result.speaker === 'researcher' ||
+      result.speaker === 'professor' ||
+      result.speaker === 'engineer' ||
+      result.speaker === 'system'
+        ? result.speaker
+        : 'diplomat';
+    if (speechText) {
+      speakWithEbbe(speechText, speechPersona);
     }
     setConsoleInput('');
     setDraft('');
@@ -461,8 +564,22 @@ export default function App() {
   }, []);
 
   const handleHwaIoEvent = useCallback((targetId: string, event: HwaIoEventInput, boundsOverride?: Fb0Bounds) => {
+    const targetHwa = hwaForge.hwas.find((h) => h.id === targetId);
+    if (targetHwa?.archetype === 'be_entity' && event.type === 'key_down') {
+      const k = (event.key ?? '').toLowerCase();
+      if (k === 'm') {
+        toggleSpeechMuted();
+        return;
+      }
+      if (k === ' ' || k === 's') {
+        speakWithEbbe(
+          'Be online. Native ebbe voice and Triad face morphism are synced with live captions.',
+          'system'
+        );
+      }
+    }
     setHwaForge((prev) => dispatchHwaIoEvent(prev, targetId, event, boundsOverride ?? fb0BoundsRef.current).state);
-  }, []);
+  }, [hwaForge.hwas, toggleSpeechMuted, speakWithEbbe]);
 
   const handleCycleHwaFocus = useCallback((reverse: boolean) => {
     setHwaForge((prev) => cycleHwaFocus(prev, reverse));
@@ -627,6 +744,16 @@ export default function App() {
             onEnsureBeEntityHwa={(b) => setHwaForge((prev) => ensureBeEntityHwa(prev, b))}
             nonCriticalGraphics={nonCriticalGraphics}
             onToggleNonCriticalGraphics={() => setNonCriticalGraphics((v) => !v)}
+            speechRef={speechOverlayRef}
+            speechMuted={speechMuted}
+            onToggleSpeechMuted={() => toggleSpeechMuted()}
+            onSpeakSample={() =>
+              speakWithEbbe(
+                'Hello! I am Be, running on native ebbe voice organs. Even if your speakers are muted, my face and caption bubble stay in sync.',
+                'diplomat'
+              )
+            }
+            liveCaption={liveCaption}
           />
         </main>
       ) : (
@@ -979,6 +1106,8 @@ export default function App() {
                       activeHwaId={hwaForge.activeHwaId}
                       compositorMode={hwaForge.compositorMode}
                       nonCriticalGraphics={nonCriticalGraphics}
+                      speechRef={speechOverlayRef}
+                      speechMuted={speechMuted}
                       onSelectHwa={(id) => handleHwaIoEvent(id, { type: 'focus' })}
                       onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
                       onHwaIoEvent={handleHwaIoEvent}
@@ -1064,6 +1193,8 @@ export default function App() {
                   activeHwaId={hwaForge.activeHwaId}
                   compositorMode={hwaForge.compositorMode}
                   nonCriticalGraphics={nonCriticalGraphics}
+                  speechRef={speechOverlayRef}
+                  speechMuted={speechMuted}
                   onSelectHwa={(id) => handleHwaIoEvent(id, { type: 'focus' })}
                   onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
                   onHwaIoEvent={handleHwaIoEvent}

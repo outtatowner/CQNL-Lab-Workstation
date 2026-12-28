@@ -434,6 +434,8 @@ export interface ProcessConsoleResult {
   nextForge: Fb0HwaForgeState;
   requestedProfileId?: GgufProfileId;
   requestedNcpGraphics?: boolean;
+  requestedSpeechText?: string;
+  requestedSpeechMuted?: boolean;
   codeLang?: HwaCodeLang | 'json';
   emittedCode?: string;
   emittedFilename?: string;
@@ -765,8 +767,56 @@ export function processFb0ConsoleInput(
     return {
       speaker: 'system',
       reply:
-        'Commands: /be (focus/spawn Be <> 4D Triad Face), /gfx [on|off] (toggle non-critical 2.5D+t graphics path), /spec [clear], /amalgam <spec>, /resolve (unwind HWA := (. HWA HWA[]) & (. ASM (. LISP ())) as ()), /depth3, HWA <> or /query HWA <>, /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
+        'Commands: /be (focus/spawn Be <> 4D Triad Face), /speak <text> (native ebbe_voice synthesis + face morphism), /mute | /unmute (captions stay synced), /gfx [on|off], /spec [clear], /amalgam <spec>, /resolve, /depth3, HWA <>, /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
       nextForge: forge,
+      nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/mute' || lower === '/sound off' || lower === '/audio off') {
+    const be = forge.hwas.find((h) => h.archetype === 'be_entity');
+    const nextForge = be
+      ? dispatchHwaIoEvent(forge, be.id, { type: 'key_down', key: 'm' }, bounds).state
+      : forge;
+    return {
+      speaker: 'system',
+      reply: 'Speakers muted (ebbe_hid 0x9E3E). Be <> live caption bubble, face morphism, and Standing-Wave Converse remain 100% sync-interactive.',
+      nextForge,
+      requestedSpeechMuted: true,
+      nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/unmute' || lower === '/sound on' || lower === '/audio on') {
+    const be = forge.hwas.find((h) => h.archetype === 'be_entity');
+    const nextForge = be && be.io.beMuted
+      ? dispatchHwaIoEvent(forge, be.id, { type: 'key_down', key: 'm' }, bounds).state
+      : forge;
+    return {
+      speaker: 'system',
+      reply: 'Speakers unmuted — native ebbe_voice (0x9E3F) 3-formant speech engine active alongside live captions.',
+      nextForge,
+      requestedSpeechMuted: false,
+      nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/speak' || lower.startsWith('/speak ') || lower.startsWith('/say ')) {
+    const phrase = input.replace(/^\/(speak|say)\s*/i, '').trim() ||
+      'Hello! I am Be, running natively on ebbe voice and face organs with live synced captions.';
+    const mounted = ensureBeEntityHwa(forge, bounds);
+    const be = mounted.hwas.find((h) => h.archetype === 'be_entity');
+    const nextForge = be
+      ? dispatchHwaIoEvent(mounted, be.id, { type: 'pipeline_emit', text: phrase }, bounds).state
+      : mounted;
+    return {
+      speaker: 'diplomat',
+      reply: phrase,
+      nextForge,
+      requestedSpeechText: phrase,
       nextSpecHistory: specHistory,
       nextTurnCount,
     };
@@ -780,7 +830,7 @@ export function processFb0ConsoleInput(
       : mounted;
     const beNow = nextForge.hwas.find((h) => h.archetype === 'be_entity');
     const reply = beNow
-      ? `Be <> active on /dev/fb0 (slot ${beNow.slot}, ${beNow.w}×${beNow.h}) · Triad Replicant Face + Standing-Wave Converse · 4D→2.5D+t (NCP)\n• voice=${beNow.io.beVoiceState} · yaw=${beNow.io.beYaw.toFixed(2)} · w=${beNow.io.beSliceW.toFixed(2)} · tesseract=${beNow.io.beShowProjection ? 'ON' : 'OFF'} · ncpGfx=${beNow.io.beNonCriticalEnabled ? 'ON' : 'OFF'}\n• Controls: drag/arrows orbit yaw & w-slice · wheel scrubs w · V toggles 4D wireframe · G toggles NCP graphics · Space pulses voice state.`
+      ? `Be <> active on /dev/fb0 (slot ${beNow.slot}, ${beNow.w}×${beNow.h}) · Triad Replicant Face + ebbe_voice 0x9E3F + Live Caption Bubble\n• voice=${beNow.io.beVoiceState} · mute=${beNow.io.beMuted ? 'ON (sync caption)' : 'OFF'} · yaw=${beNow.io.beYaw.toFixed(2)} · w=${beNow.io.beSliceW.toFixed(2)} · ncpGfx=${beNow.io.beNonCriticalEnabled ? 'ON' : 'OFF'}\n• Controls: /speak <text> · /mute · /unmute · drag/arrows orbit 4D · wheel scrubs w · V wireframe · G NCP · M mute · Space pulse.`
       : 'Could not mount Be <> (all 8 /dev/fb0 slots full). Run /clear or close a window first.';
     return {
       speaker: 'system',

@@ -557,6 +557,11 @@ export interface HwaIoMailbox {
   beVoiceState: BeVoiceState;
   beShowProjection: boolean;
   beNonCriticalEnabled: boolean;
+  beMuted: boolean;
+  beCaptionText: string;
+  beLastViseme: string;
+  beLastPhoneme: string;
+  beLastSpeaker: string;
   inbox: HwaIoEvent[];
   outbox: HwaIoReply[];
 }
@@ -802,6 +807,11 @@ export function createEmptyHwaIoMailbox(): HwaIoMailbox {
     beVoiceState: 'listening',
     beShowProjection: true,
     beNonCriticalEnabled: true,
+    beMuted: false,
+    beCaptionText: 'Ready — type, speak, or press Space. Mute keeps captions & face live.',
+    beLastViseme: 'rest',
+    beLastPhoneme: '',
+    beLastSpeaker: 'Be <>',
     inbox: [],
     outbox: [],
   };
@@ -3583,6 +3593,7 @@ export function dispatchHwaIoEvent(
       io.keyBuffer = label;
       if (h.archetype === 'be_entity') {
         io.beVoiceState = 'vocalizing';
+        io.beCaptionText = (event.text ?? label).slice(0, 220);
       }
       action = 'pipeline_emitted';
       detail = label;
@@ -3591,6 +3602,9 @@ export function dispatchHwaIoEvent(
       const qLabel = (event.text ?? 'HWA <>').slice(0, 28);
       if (h.archetype === 'be_entity') {
         io.beVoiceState = 'thinking';
+        if (event.text && event.text !== 'be_inspect') {
+          io.beCaptionText = event.text.slice(0, 220);
+        }
       }
       action = 'query_answered';
       detail = qLabel;
@@ -3599,6 +3613,7 @@ export function dispatchHwaIoEvent(
       io.keyBuffer = (io.keyBuffer + event.text).slice(-160);
       if (h.archetype === 'be_entity') {
         io.beVoiceState = 'thinking';
+        io.beCaptionText = event.text.slice(0, 220);
       }
       action = 'input_rx';
       detail = `buf=${io.keyBuffer.length}B "${event.text.slice(0, 18)}"`;
@@ -3675,6 +3690,10 @@ export function dispatchHwaIoEvent(
           io.beNonCriticalEnabled = !io.beNonCriticalEnabled;
           action = 'be_ncp_gfx';
           detail = io.beNonCriticalEnabled ? 'NCP graphics ON' : 'NCP graphics OFF';
+        } else if (h.archetype === 'be_entity' && k.toLowerCase() === 'm') {
+          io.beMuted = !io.beMuted;
+          action = 'be_mute_toggle';
+          detail = io.beMuted ? 'audio MUTED (caption sync ON)' : 'audio UNMUTED (ebbe_voice)';
         } else if (h.archetype === 'be_entity' && k === ' ') {
           io.beVoiceState = io.beVoiceState === 'vocalizing' ? 'listening' : io.beVoiceState === 'thinking' ? 'vocalizing' : 'thinking';
           action = 'be_voice_pulse';
@@ -4701,7 +4720,17 @@ export function renderHwaToFb0Canvas(
       ctx.fillRect(bx, by, bw, bh);
 
       const wave = options?.wave;
-      const voice = deriveBeVoiceMetrics(wave, hwa.io.beVoiceState);
+      const speech = options?.speech;
+      const isMuted = options?.muted ?? speech?.muted ?? hwa.io.beMuted ?? false;
+      const isSpeaking = Boolean(speech?.active);
+      const baseVoice = deriveBeVoiceMetrics(wave, hwa.io.beVoiceState);
+      const voice = isSpeaking
+        ? {
+            ...baseVoice,
+            state: 'vocalizing' as const,
+            lipOpen01: Math.max(baseVoice.lipOpen01, speech!.morph.lipOpen01),
+          }
+        : baseVoice;
       const voiceColor =
         voice.state === 'thinking'
           ? '#fbbf24'
@@ -4711,6 +4740,103 @@ export function renderHwaToFb0Canvas(
               ? '#22d3ee'
               : '#38bdf8';
 
+      const captionFull = (speech?.captionFull && speech.captionFull.length > 0)
+        ? speech.captionFull
+        : hwa.io.beCaptionText || 'Ready — speak or type to converse.';
+      const captionWords = (speech?.words && speech.words.length > 0)
+        ? speech.words
+        : captionFull.split(/\s+/).filter(Boolean);
+      const activeWordIdx = isSpeaking ? speech!.activeWordIndex : -1;
+      const activePhoneme = isSpeaking ? (speech!.phoneme || speech!.viseme) : hwa.io.beLastPhoneme;
+      const activeViseme = isSpeaking ? speech!.viseme : hwa.io.beLastViseme;
+      const speakerBadge = speech?.speakerLabel ?? hwa.io.beLastSpeaker ?? 'Be <>';
+
+      // Helper: wrap caption text into 2 readable lines inside a bubble with active-word highlight
+      const drawCaptionBubble = (cx0: number, cy0: number, cw: number, ch: number) => {
+        ctx.save();
+        ctx.fillStyle = isMuted ? 'rgba(30, 27, 45, 0.94)' : 'rgba(8, 16, 30, 0.93)';
+        ctx.strokeStyle = isMuted ? 'rgba(251, 191, 36, 0.72)' : isSpeaking ? voiceColor : 'rgba(71, 85, 105, 0.78)';
+        ctx.lineWidth = isSpeaking ? 1.2 : 0.9;
+        // Rounded bubble path
+        const r = 6;
+        ctx.beginPath();
+        ctx.moveTo(cx0 + r, cy0);
+        ctx.lineTo(cx0 + cw - r, cy0);
+        ctx.quadraticCurveTo(cx0 + cw, cy0, cx0 + cw, cy0 + r);
+        ctx.lineTo(cx0 + cw, cy0 + ch - r);
+        ctx.quadraticCurveTo(cx0 + cw, cy0 + ch, cx0 + cw - r, cy0 + ch);
+        ctx.lineTo(cx0 + r, cy0 + ch);
+        ctx.quadraticCurveTo(cx0, cy0 + ch, cx0, cy0 + ch - r);
+        ctx.lineTo(cx0, cy0 + r);
+        ctx.quadraticCurveTo(cx0, cy0, cx0 + r, cy0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Header line inside caption bubble: speaker · organ · mute/live status
+        ctx.font = 'bold 7px "JetBrains Mono", monospace';
+        ctx.fillStyle = isMuted ? '#fbbf24' : voiceColor;
+        const modeTag = isMuted ? 'MUTED · SYNC CAPTION' : isSpeaking ? `LIVE · ${activeViseme}` : 'CAPTION READY';
+        ctx.fillText(`${speakerBadge} · ${modeTag}`, cx0 + 6, cy0 + 8);
+
+        if (isSpeaking && speech) {
+          const phText = `${activePhoneme} ${speech.f1Hz}/${speech.f2Hz}Hz`;
+          const phW = ctx.measureText(phText).width;
+          if (cw > phW + 100) {
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText(phText, cx0 + cw - phW - 6, cy0 + 8);
+          }
+        }
+
+        // Karaoke word-window caption (keep active word centered inside the bubble)
+        ctx.font = '8.5px "JetBrains Mono", monospace';
+        const maxLineW = Math.max(40, cw - 12);
+        const startIdx = activeWordIdx >= 0 ? Math.max(0, activeWordIdx - 4) : 0;
+        const visibleWords = captionWords.slice(startIdx, startIdx + 14);
+        let lx = cx0 + 6;
+        let ly = cy0 + 20;
+        const lineStep = 10;
+        const maxLines = Math.max(1, Math.floor((ch - 18) / lineStep));
+        let lineNum = 0;
+
+        for (let i = 0; i < visibleWords.length; i++) {
+          const globalIdx = startIdx + i;
+          const word = visibleWords[i];
+          const wPx = ctx.measureText(`${word} `).width;
+          if (lx + wPx > cx0 + 6 + maxLineW && lx > cx0 + 6) {
+            lineNum += 1;
+            if (lineNum >= maxLines) break;
+            lx = cx0 + 6;
+            ly += lineStep;
+          }
+          const isCurrent = globalIdx === activeWordIdx;
+          if (isCurrent) {
+            ctx.fillStyle = isMuted ? 'rgba(251, 191, 36, 0.28)' : 'rgba(34, 211, 238, 0.26)';
+            ctx.fillRect(lx - 1, ly - 5, Math.min(wPx, maxLineW), 10);
+            ctx.fillStyle = '#ffffff';
+          } else if (activeWordIdx >= 0 && globalIdx < activeWordIdx) {
+            ctx.fillStyle = '#cbd5e1';
+          } else {
+            ctx.fillStyle = isSpeaking ? '#94a3b8' : '#e2e8f0';
+          }
+          ctx.fillText(word, lx, ly);
+          lx += wPx;
+        }
+
+        // Thin sync progress bar along bottom edge of caption bubble
+        if (isSpeaking && speech) {
+          const barW = Math.max(0, Math.round((cw - 8) * speech.progress01));
+          ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+          ctx.fillRect(cx0 + 4, cy0 + ch - 3, cw - 8, 2);
+          ctx.fillStyle = isMuted ? '#fbbf24' : voiceColor;
+          ctx.fillRect(cx0 + 4, cy0 + ch - 3, barW, 2);
+        }
+        ctx.restore();
+      };
+
+      const captionH = Math.max(34, Math.min(44, Math.floor(bh * 0.22)));
+      const waveH = Math.max(32, Math.min(54, Math.floor(bh * 0.22)));
+
       if (!ncpEnabled) {
         ctx.strokeStyle = 'rgba(100, 116, 139, 0.55)';
         ctx.strokeRect(bx + 4.5, by + 4.5, bw - 9, bh - 9);
@@ -4719,18 +4845,19 @@ export function renderHwaToFb0Canvas(
         ctx.fillText('BE <> · NCP Graphics OFF', bx + 10, by + 18);
         ctx.font = '8px "JetBrains Mono", monospace';
         ctx.fillStyle = voiceColor;
-        ctx.fillText(`voice=${voice.state}  lip=${Math.round(voice.lipOpen01 * 100)}%`, bx + 10, by + 34);
+        ctx.fillText(`voice=${voice.state}  viseme=${activeViseme}  lip=${Math.round(voice.lipOpen01 * 100)}%`, bx + 10, by + 32);
         ctx.fillStyle = '#64748b';
-        ctx.fillText(`w=${hwa.io.beSliceW.toFixed(2)}  yaw=${hwa.io.beYaw.toFixed(2)}`, bx + 10, by + 48);
-        ctx.fillText('core 4D/BAN3 state live (g: resume)', bx + 10, by + 64);
+        ctx.fillText(`w=${hwa.io.beSliceW.toFixed(2)}  yaw=${hwa.io.beYaw.toFixed(2)}  mute=${isMuted ? 'ON' : 'OFF'}`, bx + 10, by + 46);
+        ctx.fillText('core 4D/BAN3 + caption sync live (g: resume)', bx + 10, by + 60);
+        // Live caption bubble stays active even when 2.5D+t NCP graphics are OFF!
+        drawCaptionBubble(bx + 6, by + bh - captionH - 8, bw - 12, captionH);
         break;
       }
 
-      const waveH = Math.max(40, Math.min(72, Math.floor(bh * 0.30)));
-      const faceH = Math.max(48, bh - waveH - 20);
+      const faceH = Math.max(44, bh - waveH - captionH - 18);
       const faceW = bw - 4;
 
-      // 1) Triad Replicant Face software raymarch (non-critical path)
+      // 1) Triad Replicant Face software raymarch with live phoneme/viseme face morphism
       const rayBuf = ensureBeRayBuffer();
       if (rayBuf) {
         const yaw = hwa.io.beYaw + Math.sin(tick * 0.025) * 0.08;
@@ -4743,6 +4870,7 @@ export function renderHwaToFb0Canvas(
           sliceW: hwa.io.beSliceW + voice.wSliceOffset * 0.35,
           think01: voice.thinkCoherence01,
           voiceState: voice.state,
+          morph: speech?.morph,
         });
         rayBuf.ctx.putImageData(rayBuf.img, 0, 0);
         const prevSmooth = ctx.imageSmoothingEnabled;
@@ -4760,7 +4888,7 @@ export function renderHwaToFb0Canvas(
           yaw: hwa.io.beYaw,
           sliceW: hwa.io.beSliceW,
         });
-        const tessScale = Math.max(14, Math.min(28, Math.floor(Math.min(faceW, faceH) * 0.2)));
+        const tessScale = Math.max(13, Math.min(26, Math.floor(Math.min(faceW, faceH) * 0.2)));
         drawVolumetric4dTesseract25d(
           ctx,
           beDesc,
@@ -4771,23 +4899,31 @@ export function renderHwaToFb0Canvas(
         );
       }
 
-      // Top-left voice state badge
-      ctx.fillStyle = 'rgba(5, 8, 16, 0.78)';
-      ctx.fillRect(bx + 5, by + 5, Math.min(faceW - 10, 128), 14);
+      // Top-left voice state + mute badge
+      ctx.fillStyle = 'rgba(5, 8, 16, 0.80)';
+      ctx.fillRect(bx + 5, by + 5, Math.min(faceW - 10, 152), 14);
       ctx.font = 'bold 8px "JetBrains Mono", monospace';
-      ctx.fillStyle = voiceColor;
-      ctx.fillText(`BE<> · ${voice.state.toUpperCase()}`, bx + 8, by + 12.5);
+      ctx.fillStyle = isMuted ? '#fbbf24' : voiceColor;
+      ctx.fillText(
+        `BE<> · ${voice.state.toUpperCase()}${isMuted ? ' · MUTE' : isSpeaking ? ` · ${activeViseme}` : ''}`,
+        bx + 8,
+        by + 12.5
+      );
 
-      // 3) Standing-Wave Converse vocalization / thinking strip
-      const wy = by + faceH + 4;
+      // 3) Live Caption Bubble (sync-interactive even when speakers are muted)
+      const capY = by + faceH + 3;
+      drawCaptionBubble(bx + 3, capY, faceW - 2, captionH);
+
+      // 4) Standing-Wave Converse vocalization / thinking strip
+      const wy = capY + captionH + 3;
       ctx.fillStyle = 'rgba(8, 13, 24, 0.96)';
       ctx.fillRect(bx + 2, wy, faceW, waveH);
       ctx.strokeStyle = 'rgba(51, 65, 85, 0.65)';
       ctx.lineWidth = 0.75;
       ctx.strokeRect(bx + 2.5, wy + 0.5, faceW - 1, waveH - 1);
 
-      const midY = wy + waveH * 0.44;
-      const amp = Math.max(6, waveH * 0.34);
+      const midY = wy + waveH * 0.42;
+      const amp = Math.max(5, waveH * 0.34);
 
       const plotWave = (arr: Int32Array | undefined, color: string, lw: number, phaseMul: number) => {
         ctx.strokeStyle = color;
@@ -4811,15 +4947,15 @@ export function renderHwaToFb0Canvas(
       plotWave(wave?.modelPureWave, 'rgba(251, 191, 36, 0.95)', 1.25, 0.7);
 
       // 8 Standing-Wave harmonic vocalization bars
-      const barAreaY = wy + waveH - 12;
+      const barAreaY = wy + waveH - 11;
       const barGap = 2;
       const barW = Math.max(4, Math.floor((faceW - 10 - barGap * 7) / 8));
       for (let i = 0; i < 8; i++) {
-        const energy = voice.freqBands8[i] ?? 0.1;
-        const barH = Math.max(2, Math.round(energy * 10));
-        ctx.fillStyle = voiceColor;
-        ctx.globalAlpha = 0.45 + energy * 0.5;
-        ctx.fillRect(bx + 5 + i * (barW + barGap), barAreaY + (10 - barH), barW, barH);
+        const energy = isSpeaking ? Math.max(voice.freqBands8[i] ?? 0.1, (speech!.morph.earPulse01 * (0.55 + 0.45 * Math.sin(tick * 0.4 + i)))) : (voice.freqBands8[i] ?? 0.1);
+        const barH = Math.max(2, Math.round(Math.min(1, energy) * 9));
+        ctx.fillStyle = isMuted ? '#fbbf24' : voiceColor;
+        ctx.globalAlpha = 0.45 + Math.min(1, energy) * 0.5;
+        ctx.fillRect(bx + 5 + i * (barW + barGap), barAreaY + (9 - barH), barW, barH);
       }
       ctx.globalAlpha = 1;
 
@@ -4827,9 +4963,9 @@ export function renderHwaToFb0Canvas(
       ctx.font = '7.5px "JetBrains Mono", monospace';
       ctx.fillStyle = '#94a3b8';
       ctx.fillText(
-        `2.5D+t NCP · w=${(hwa.io.beSliceW + voice.wSliceOffset * 0.35).toFixed(2)} · lip=${Math.round(voice.lipOpen01 * 100)}% · coh=${Math.round(voice.thinkCoherence01 * 100)}%`,
+        `ebbe_voice 0x9E3F · ${isMuted ? 'MUTED' : 'LIVE'} · w=${(hwa.io.beSliceW + voice.wSliceOffset * 0.35).toFixed(2)} · lip=${Math.round(voice.lipOpen01 * 100)}%`,
         bx + 4,
-        by + bh - 6
+        by + bh - 5
       );
       break;
     }

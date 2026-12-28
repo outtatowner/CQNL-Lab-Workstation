@@ -18,8 +18,11 @@ import {
   Square,
   Terminal,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
+import { BeSpeechOverlayState } from '../engine/ebbeSpeechEngine';
 import { StandingWaveState } from '../engine/standingWave';
 import { formatHex8 } from '../engine/cqnlMath';
 import {
@@ -83,6 +86,11 @@ interface Fb0ConsoleLandingProps {
   onEnsureBeEntityHwa?: (bounds: Fb0Bounds) => void;
   nonCriticalGraphics?: boolean;
   onToggleNonCriticalGraphics?: () => void;
+  speechRef?: React.MutableRefObject<BeSpeechOverlayState | null>;
+  speechMuted?: boolean;
+  onToggleSpeechMuted?: () => void;
+  onSpeakSample?: () => void;
+  liveCaption?: string;
 }
 
 const ROLE_MODES: ReadonlyArray<{ id: ConsoleRoleMode; label: string }> = [
@@ -148,6 +156,11 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
   onEnsureBeEntityHwa,
   nonCriticalGraphics = true,
   onToggleNonCriticalGraphics,
+  speechRef,
+  speechMuted = false,
+  onToggleSpeechMuted,
+  onSpeakSample,
+  liveCaption,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
@@ -722,6 +735,8 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
             activeHwaId={forge.activeHwaId}
             compositorMode={forge.compositorMode}
             nonCriticalGraphics={nonCriticalGraphics}
+            speechRef={speechRef}
+            speechMuted={speechMuted}
             onSelectHwa={onSelectHwa}
             onMoveHwa={(id, x, y) => onMoveHwa(id, x, y, stageSize)}
             onHwaIoEvent={(id, ev) => onHwaIoEvent?.(id, ev, stageSize)}
@@ -910,6 +925,37 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
                 </button>
               )}
 
+              {onToggleSpeechMuted && (
+                <button
+                  type="button"
+                  onClick={onToggleSpeechMuted}
+                  title="Mute/unmute native ebbe_voice speakers (captions & face morphism stay synced)"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border whitespace-nowrap cursor-pointer ${
+                    speechMuted
+                      ? 'border-amber-500/70 bg-amber-950/45 text-amber-200'
+                      : 'border-cyan-500/60 bg-cyan-950/40 text-cyan-200'
+                  }`}
+                >
+                  {speechMuted ? (
+                    <VolumeX className="w-3 h-3 text-amber-300" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                  )}
+                  <span>{speechMuted ? 'Muted · CC' : 'Voice ON'}</span>
+                </button>
+              )}
+
+              {onSpeakSample && (
+                <button
+                  type="button"
+                  onClick={onSpeakSample}
+                  title="Trigger native ebbe_voice speech pulse & Triad Face morphism on Be <>"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-slate-700 bg-[#0a101d] text-cyan-200 hover:border-cyan-500/60 whitespace-nowrap cursor-pointer"
+                >
+                  <span>Speak</span>
+                </button>
+              )}
+
               {onToggleNonCriticalGraphics && (
                 <button
                   type="button"
@@ -1006,6 +1052,8 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
               activeHwaId={forge.activeHwaId}
               compositorMode={forge.compositorMode}
               nonCriticalGraphics={nonCriticalGraphics}
+              speechRef={speechRef}
+              speechMuted={speechMuted}
               onSelectHwa={onSelectHwa}
               onMoveHwa={(id, x, y) => onMoveHwa(id, x, y, stageSize)}
               onHwaIoEvent={(id, ev) => onHwaIoEvent?.(id, ev, stageSize)}
@@ -1014,6 +1062,21 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
             <div className="absolute top-2 right-2 px-2 py-0.5 rounded-sm bg-[#070a12]/90 border border-slate-800 text-[10px] font-mono text-cyan-300">
               /dev/fb0 · {forge.hwas.length} HWAs
             </div>
+            {liveCaption && (
+              <div
+                aria-live="polite"
+                className={`absolute bottom-2 left-2 right-2 px-2.5 py-1.5 rounded-md border text-[11px] font-mono leading-snug backdrop-blur-sm ${
+                  speechMuted
+                    ? 'bg-[#1a1628]/92 border-amber-500/60 text-amber-100'
+                    : 'bg-[#07101f]/92 border-cyan-500/50 text-slate-100'
+                }`}
+              >
+                <span className={`font-semibold mr-1.5 ${speechMuted ? 'text-amber-300' : 'text-cyan-300'}`}>
+                  {speechMuted ? 'Be <> [MUTED · CC]:' : 'Be <> [LIVE]:'}
+                </span>
+                <span>{liveCaption}</span>
+              </div>
+            )}
           </div>
 
           <div className="flex-1 flex flex-col min-h-[460px] bg-[#0a0f1a] border-t border-cyan-500/40">

@@ -10,6 +10,7 @@
  */
 
 import { Q16_BAN3 } from './cqnlMath';
+import { BeFaceMorph, BeSpeechOverlayState } from './ebbeSpeechEngine';
 import { StandingWaveState } from './standingWave';
 
 export type BeVoiceState = 'idle' | 'listening' | 'thinking' | 'vocalizing' | 'phase_locked';
@@ -93,6 +94,8 @@ export interface BeWaveOverlayParams {
   wave?: StandingWaveState;
   nonCriticalGraphics?: boolean;
   totalHwas?: number;
+  speech?: BeSpeechOverlayState;
+  muted?: boolean;
 }
 
 // 16 vertices of a canonical 4D hypercube (tesseract) in [-1, 1]^4
@@ -416,13 +419,25 @@ export function evaluateTriadFaceRayBuffer(
     sliceW?: number;
     think01?: number;
     voiceState?: BeVoiceState;
+    morph?: BeFaceMorph;
   }
 ): void {
   const { lipOpen01, dualityPhase01, phase, yaw } = params;
   const sliceW = params.sliceW ?? 0;
   const think01 = params.think01 ?? 0;
+  const morph = params.morph;
   const isThinking = params.voiceState === 'thinking';
   const isLocked = params.voiceState === 'phase_locked';
+  const isVocalizing = params.voiceState === 'vocalizing';
+
+  const mOpen = morph ? Math.max(lipOpen01 * 0.65, morph.lipOpen01) : lipOpen01;
+  const mWidth = morph ? morph.lipWidth01 : 0.54;
+  const mRound = morph ? morph.lipRound01 : 0.08;
+  const mJaw = morph ? morph.jawDrop01 : lipOpen01 * 0.5;
+  const mBrow = morph ? morph.browLift01 : think01 * 0.2;
+  const mCheek = morph ? morph.cheekPuff01 : 0;
+  const mEar = morph ? morph.earPulse01 : mOpen * 0.65;
+  const mNod = morph ? morph.headNodRad : 0;
 
   const sdRoundBox = (
     px: number,
@@ -442,24 +457,69 @@ export function evaluateTriadFaceRayBuffer(
     return Math.sqrt(mx * mx + my * my + mz * mz) + Math.min(Math.max(qx, qy, qz), 0) - r;
   };
 
-  // Subtle 4D w-slice breathing & head proportion shift
+  // Subtle 4D w-slice breathing & head proportion shift + jaw/cheek acoustic morphism
   const wScale = 1 + sliceW * 0.06;
+  const cheekFlare = 1 + mCheek * 0.09;
+  const cosNod = Math.cos(mNod);
+  const sinNod = Math.sin(mNod);
   const evalSdf = (x: number, y: number, z: number): [number, number] => {
-    const py = y - Math.sin(phase) * 0.03;
-    const dHelmet = sdRoundBox(x, py - 0.14, z, 0.50 * wScale, 0.34, 0.32, 0.22);
-    const dVisor = sdRoundBox(x, py - 0.14, z + 0.34, 0.41 * wScale, 0.23, 0.12, 0.10);
+    // Apply subtle pitch nod for stressed syllables
+    const ryN = y * cosNod - z * sinNod;
+    const rzN = y * sinNod + z * cosNod;
+    const py = ryN - Math.sin(phase) * 0.03;
+    const jawDropY = mJaw * 0.065;
+
+    // Helmet stretches slightly with jaw drop and cheek puff
+    const dHelmet = sdRoundBox(
+      x,
+      py - 0.14 + jawDropY * 0.35,
+      rzN,
+      0.50 * wScale * cheekFlare,
+      0.34 + jawDropY * 0.45,
+      0.32,
+      0.22
+    );
+    const dVisor = sdRoundBox(
+      x,
+      py - 0.14 + jawDropY * 0.45,
+      rzN + 0.34,
+      0.41 * wScale * (1 + mCheek * 0.04),
+      0.23 + jawDropY * 0.4,
+      0.12,
+      0.10
+    );
+
+    // Eyes widen/lift smoothly with prosody & browLift
     const ex = Math.abs(x) - 0.19;
-    const ey = (py - 0.20) * (isThinking ? 1.15 : 0.85);
-    const ez = z + 0.47;
-    const dEyes = Math.sqrt(ex * ex + ey * ey + ez * ez) - (0.085 + think01 * 0.012);
-    const mouthH = 0.022 + lipOpen01 * 0.078;
-    const smile = lipOpen01 < 0.15 ? x * x * 0.65 : 0;
-    const dMouth = sdRoundBox(x, py - (0.04 + smile), z + 0.48, 0.14, mouthH, 0.03, 0.018);
-    const dEar = sdRoundBox(Math.abs(x) - 0.72 * wScale, py - 0.14, z, 0.07, 0.15, 0.14, 0.05);
+    const eyeYScale = isThinking ? 1.15 : Math.max(0.68, 0.90 - mBrow * 0.24);
+    const ey = (py - (0.20 + mBrow * 0.045)) * eyeYScale;
+    const ez = rzN + 0.47;
+    const dEyes = Math.sqrt(ex * ex + ey * ey + ez * ez) - (0.085 + think01 * 0.012 + mBrow * 0.010);
+
+    // Morphed mouth: width (EE/II wide vs OO/UU pursed), height (AA open), rounding protrusion
+    const mouthHalfW = 0.065 + mWidth * 0.135 - mRound * 0.042;
+    const mouthHalfH = 0.018 + mOpen * 0.082 + mRound * 0.020;
+    const mouthProtrude = mRound * 0.042;
+    const mouthCenterY = 0.04 - jawDropY * 0.88;
+    const smile = mOpen < 0.16 && mRound < 0.25 ? x * x * 0.65 : 0;
+    const mouthCornerR = 0.016 + mRound * 0.045;
+    const dMouth = sdRoundBox(
+      x,
+      py - (mouthCenterY + smile),
+      rzN + 0.48 + mouthProtrude,
+      Math.max(0.045, mouthHalfW),
+      mouthHalfH,
+      0.03 + mouthProtrude * 0.45,
+      mouthCornerR
+    );
+
+    const earX = 0.72 * wScale + mCheek * 0.025;
+    const dEar = sdRoundBox(Math.abs(x) - earX, py - 0.14, rzN, 0.07, 0.15, 0.14, 0.05);
     const dEarGlow =
-      Math.sqrt((Math.abs(x) - 0.79 * wScale) ** 2 + (py - 0.14) ** 2 + z ** 2) - 0.095;
-    const dNeck = sdRoundBox(x, py + 0.32, z, 0.13, 0.10, 0.13, 0.04);
-    const dChest = sdRoundBox(x, py + 0.58, z, 0.40, 0.22, 0.24, 0.11);
+      Math.sqrt((Math.abs(x) - (0.79 * wScale + mCheek * 0.025)) ** 2 + (py - 0.14) ** 2 + rzN ** 2) -
+      (0.095 + mEar * 0.038);
+    const dNeck = sdRoundBox(x, py + 0.32 + jawDropY * 0.3, rzN, 0.13, 0.10, 0.13, 0.04);
+    const dChest = sdRoundBox(x, py + 0.58, rzN, 0.40, 0.22, 0.24, 0.11);
 
     let dBest = dHelmet;
     let mat = 1;
@@ -534,28 +594,32 @@ export function evaluateTriadFaceRayBuffer(
       const rim = Math.pow(Math.max(0, 1 - Math.abs(nxx * -rx + nyy * -ry + nzz * -rz)), 2.2);
 
       if (mat === 3) {
-        // Eyes & vocalization mouth glow shift smoothly across listening/thinking/locked states
+        // Eyes & vocalization mouth glow shift smoothly across listening/thinking/locked/speaking states
         if (isThinking) {
           data[idx] = Math.min(255, Math.floor(215 + think01 * 36));
-          data[idx + 1] = Math.min(255, Math.floor(175 + lipOpen01 * 48));
+          data[idx + 1] = Math.min(255, Math.floor(175 + mOpen * 48));
           data[idx + 2] = Math.min(255, Math.floor(48 + dualityPhase01 * 40));
         } else if (isLocked) {
           data[idx] = Math.min(255, Math.floor(28 + dualityPhase01 * 28));
-          data[idx + 1] = Math.min(255, Math.floor(220 + lipOpen01 * 32));
+          data[idx + 1] = Math.min(255, Math.floor(220 + mOpen * 32));
           data[idx + 2] = 175;
+        } else if (isVocalizing) {
+          data[idx] = Math.min(255, Math.floor(48 + mOpen * 95 + dualityPhase01 * 28));
+          data[idx + 1] = Math.min(255, Math.floor(225 + mOpen * 30));
+          data[idx + 2] = Math.min(255, Math.floor(240 + mRound * 15));
         } else {
           data[idx] = Math.min(255, Math.floor(34 + dualityPhase01 * 50));
-          data[idx + 1] = Math.min(255, Math.floor(215 + lipOpen01 * 38));
+          data[idx + 1] = Math.min(255, Math.floor(215 + mOpen * 38));
           data[idx + 2] = 238;
         }
       } else if (mat === 2) {
-        data[idx] = Math.min(255, Math.floor(14 + rim * 42));
-        data[idx + 1] = Math.min(255, Math.floor(24 + rim * 88));
-        data[idx + 2] = Math.min(255, Math.floor(42 + rim * 112));
+        data[idx] = Math.min(255, Math.floor(14 + rim * 42 + mEar * 18));
+        data[idx + 1] = Math.min(255, Math.floor(24 + rim * 88 + mEar * 34));
+        data[idx + 2] = Math.min(255, Math.floor(42 + rim * 112 + mEar * 40));
       } else if (mat === 4) {
-        data[idx] = Math.min(255, Math.floor(30 + diff * 180));
-        data[idx + 1] = Math.min(255, Math.floor(120 + diff * 90));
-        data[idx + 2] = Math.min(255, Math.floor(110 + diff * 80));
+        data[idx] = Math.min(255, Math.floor(30 + diff * 180 + mEar * 55));
+        data[idx + 1] = Math.min(255, Math.floor(120 + diff * 90 + mEar * 105));
+        data[idx + 2] = Math.min(255, Math.floor(110 + diff * 80 + mEar * 110));
       } else {
         data[idx] = Math.min(255, Math.floor(36 + diff * 124 + rim * 38));
         data[idx + 1] = Math.min(255, Math.floor(48 + diff * 138 + rim * 76));

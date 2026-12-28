@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Q16_BAN3 } from '../engine/cqnlMath';
+import { BeSpeechOverlayState } from '../engine/ebbeSpeechEngine';
 import { StandingWaveState } from '../engine/standingWave';
 import {
   FB0_H,
@@ -28,6 +29,8 @@ interface Fb0CanvasProps {
   activeHwaId?: string | null;
   compositorMode?: Fb0CompositorMode;
   nonCriticalGraphics?: boolean;
+  speechRef?: React.MutableRefObject<BeSpeechOverlayState | null>;
+  speechMuted?: boolean;
   onSelectHwa?: (id: string) => void;
   onMoveHwa?: (id: string, x: number, y: number) => void;
   onHwaIoEvent?: (targetId: string, event: HwaIoEventInput) => void;
@@ -57,6 +60,8 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   activeHwaId = null,
   compositorMode = 'wave_only',
   nonCriticalGraphics = true,
+  speechRef,
+  speechMuted = false,
   onSelectHwa,
   onMoveHwa,
   onHwaIoEvent,
@@ -71,6 +76,7 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   const activeIdRef = useRef(activeHwaId);
   const modeRef = useRef<Fb0CompositorMode>(compositorMode);
   const nonCriticalRef = useRef(nonCriticalGraphics);
+  const speechMutedRef = useRef(speechMuted);
   const fitTransformRef = useRef<{ scale: number; offsetX: number; offsetY: number }>({
     scale: 1,
     offsetX: 0,
@@ -101,6 +107,7 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   activeIdRef.current = activeHwaId;
   modeRef.current = compositorMode;
   nonCriticalRef.current = nonCriticalGraphics;
+  speechMutedRef.current = speechMuted;
 
   useEffect(() => {
     let buf = waveBufferRef.current;
@@ -289,6 +296,8 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
               wave,
               nonCriticalGraphics: nonCriticalRef.current,
               totalHwas: list.length,
+              speech: speechRef?.current ?? undefined,
+              muted: speechMutedRef.current,
             }
           );
         }
