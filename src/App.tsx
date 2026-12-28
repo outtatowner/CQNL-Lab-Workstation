@@ -47,6 +47,8 @@ import { Fb0Canvas } from './components/Fb0Canvas';
 import { Fb0HwaForgePanel } from './components/Fb0HwaForgePanel';
 import {
   createDesktopHwaForgeState,
+  cycleHwaFocus,
+  dispatchHwaIoEvent,
   ensureConsoleHwa,
   generateHwaOnFb0,
   recombineHwas,
@@ -56,13 +58,16 @@ import {
   resizeHwa,
   toggleHwaVisibility,
   toggleHwaMinimized,
-  removeHwa,
+  toggleHwaMaximized,
   tileHwasOnFb0,
   clearAllHwas,
   setCompositorMode,
   Fb0Bounds,
   Fb0CompositorMode,
+  HwaIoEventInput,
 } from './engine/fb0HwaForge';
+import { runHwaAmalgamPipeline } from './engine/hwaAmalgamPipeline';
+import { parseHumanLanguageSpec } from './engine/humanLanguageSpec';
 import {
   ConsoleMessage,
   ConsoleRoleMode,
@@ -76,6 +81,7 @@ import { StandingWavePanel } from './components/StandingWavePanel';
 import { HolonNetworkView } from './components/HolonNetworkView';
 import { CapabilitiesView } from './components/CapabilitiesView';
 import { ArchitectureView } from './components/ArchitectureView';
+import { DocumentationView } from './components/DocumentationView';
 import { Be100View } from './components/Be100View';
 import { FourDosQtView } from './components/FourDosQtView';
 import {
@@ -93,7 +99,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 
-type ActiveTab = 'fb0' | 'workstation' | 'wave' | 'network' | 'be100' | 'fourdos' | 'capabilities' | 'architecture';
+type ActiveTab = 'fb0' | 'workstation' | 'wave' | 'network' | 'be100' | 'fourdos' | 'capabilities' | 'docs' | 'architecture';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('fb0');
@@ -139,6 +145,7 @@ export default function App() {
   );
   const [consoleRoleMode, setConsoleRoleMode] = useState<ConsoleRoleMode>('auto');
   const [consoleInput, setConsoleInput] = useState<string>('');
+  const [pendingSpecTurns, setPendingSpecTurns] = useState<string[]>([]);
   const consoleTurnRef = useRef<number>(0);
   const [quickHwaIntent, setQuickHwaIntent] = useState<string>('');
   const [, setVersion] = useState(0);
@@ -330,9 +337,13 @@ export default function App() {
     const result = processFb0ConsoleInput(trimmed, consoleRoleMode, hwaForge, consoleTurnRef.current, {
       bounds: fb0BoundsRef.current,
       ggufStatus,
+      specHistory: pendingSpecTurns,
     });
     consoleTurnRef.current = result.nextTurnCount;
     setHwaForge(result.nextForge);
+    if (result.nextSpecHistory !== undefined) {
+      setPendingSpecTurns(result.nextSpecHistory);
+    }
     if (result.requestedProfileId) {
       const nextStatus = populateGgufProfile(dualHolonRef.current, result.requestedProfileId);
       setGgufStatus(nextStatus);
@@ -340,6 +351,18 @@ export default function App() {
     }
     setConsoleInput('');
     setDraft('');
+    const stepMsgs: ConsoleMessage[] = (result.pipelineSteps ?? []).map((st, idx) => ({
+      id: `p-${idBase}-${idx}`,
+      speaker: st.speaker,
+      timestamp: stamp,
+      text: st.text,
+      codeLang: st.codeLang,
+      emittedCode: st.emittedCode,
+      emittedFilename: st.emittedFilename,
+      stepHandoffIn: st.stepHandoffIn,
+      stepHandoffOut: st.stepHandoffOut,
+      chainVerified: st.chainVerified,
+    }));
     setConsoleMessages((prev) => [
       ...prev,
       {
@@ -348,6 +371,7 @@ export default function App() {
         timestamp: stamp,
         text: trimmed,
       },
+      ...stepMsgs,
       {
         id: `r-${idBase}`,
         speaker: result.speaker,
@@ -356,13 +380,59 @@ export default function App() {
         codeLang: result.codeLang,
         emittedCode: result.emittedCode,
         emittedFilename: result.emittedFilename,
+        stepHandoffIn: result.stepHandoffIn,
+        stepHandoffOut: result.stepHandoffOut,
+        chainVerified: result.chainVerified,
         spawnedHwaSymbol: result.spawnedHwaSymbol,
       },
     ]);
-  }, [activeArchetype.code, activePlanet.code, bump, consoleRoleMode, ggufStatus, hwaForge]);
+  }, [activeArchetype.code, activePlanet.code, bump, consoleRoleMode, ggufStatus, hwaForge, pendingSpecTurns]);
+
+  const pendingSpecSummary = useMemo(
+    () => (pendingSpecTurns.length > 0 ? parseHumanLanguageSpec(pendingSpecTurns).summary : undefined),
+    [pendingSpecTurns]
+  );
 
   const handleGenerateHwa = useCallback((intent: string, presetId?: string) => {
-    setHwaForge((prev) => generateHwaOnFb0(prev, intent, { presetId, bounds: fb0BoundsRef.current }));
+    setHwaForge((prev) => {
+      if (presetId) {
+        return runHwaAmalgamPipeline(prev, presetId, fb0BoundsRef.current).nextForge;
+      }
+      return runHwaAmalgamPipeline(prev, intent, fb0BoundsRef.current).nextForge;
+    });
+    void generateHwaOnFb0;
+  }, []);
+
+  const handleOpenEncyclopediaHwa = useCallback((bounds?: Fb0Bounds) => {
+    const targetBounds = bounds ?? fb0BoundsRef.current;
+    setActiveTab('fb0');
+    setHwaForge((prev) => {
+      const existing = prev.hwas.find((h) => h.archetype === 'encyclopedia');
+      if (existing) {
+        let next = existing.minimized ? toggleHwaMinimized(prev, existing.id) : prev;
+        if (!existing.visible) {
+          next = toggleHwaVisibility(next, existing.id);
+        }
+        return focusHwa(next, existing.id);
+      }
+      const next = generateHwaOnFb0(prev, 'encyclopedia', {
+        x: 18,
+        y: 18,
+        w: Math.min(340, Math.max(220, Math.round(targetBounds.w * 0.28))),
+        h: Math.min(240, Math.max(176, Math.round(targetBounds.h * 0.3))),
+        bounds: targetBounds,
+      });
+      const created = next.hwas.find((h) => h.archetype === 'encyclopedia');
+      return created ? focusHwa(next, created.id) : next;
+    });
+  }, []);
+
+  const handleHwaIoEvent = useCallback((targetId: string, event: HwaIoEventInput, boundsOverride?: Fb0Bounds) => {
+    setHwaForge((prev) => dispatchHwaIoEvent(prev, targetId, event, boundsOverride ?? fb0BoundsRef.current).state);
+  }, []);
+
+  const handleCycleHwaFocus = useCallback((reverse: boolean) => {
+    setHwaForge((prev) => cycleHwaFocus(prev, reverse));
   }, []);
 
   const handleRecombineTopHwas = useCallback(() => {
@@ -401,6 +471,7 @@ export default function App() {
     { id: 'be100', label: 'BE-1.0.0' },
     { id: 'fourdos', label: '4dOS' },
     { id: 'capabilities', label: 'Capabilities' },
+    { id: 'docs', label: 'Docs' },
     { id: 'architecture', label: 'Architecture' },
   ];
 
@@ -499,6 +570,10 @@ export default function App() {
             onMoveHwa={(id, x, y, b) => setHwaForge((prev) => moveHwa(prev, id, x, y, b))}
             onResizeHwa={(id, w, h, b) => setHwaForge((prev) => resizeHwa(prev, id, w, h, b))}
             onToggleMinimizeHwa={(id) => setHwaForge((prev) => toggleHwaMinimized(prev, id))}
+            onToggleMaximizeHwa={(id, b) => setHwaForge((prev) => toggleHwaMaximized(prev, id, b))}
+            onCloseHwa={(id) => handleHwaIoEvent(id, { type: 'close' })}
+            onHwaIoEvent={handleHwaIoEvent}
+            onCycleFocus={handleCycleHwaFocus}
             onEnsureConsoleHwa={(b) => setHwaForge((prev) => ensureConsoleHwa(prev, b))}
             onSetMode={(m: Fb0CompositorMode) => setHwaForge((prev) => setCompositorMode(prev, m))}
             onTile={(b) => setHwaForge((prev) => tileHwasOnFb0(prev, b))}
@@ -516,6 +591,11 @@ export default function App() {
                 };
               })
             }
+            pendingSpecSummary={pendingSpecSummary}
+            pendingSpecTurns={pendingSpecTurns.length}
+            onClearPendingSpec={() => setPendingSpecTurns([])}
+            onOpenDocs={() => setActiveTab('docs')}
+            onOpenEncyclopediaHwa={handleOpenEncyclopediaHwa}
           />
         </main>
       ) : (
@@ -869,6 +949,8 @@ export default function App() {
                       compositorMode={hwaForge.compositorMode}
                       onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
                       onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
+                      onHwaIoEvent={handleHwaIoEvent}
+                      onCycleFocus={handleCycleHwaFocus}
                     />
                   </div>
                   <form onSubmit={handleQuickHwaSubmit} className="flex items-center gap-1.5">
@@ -951,9 +1033,11 @@ export default function App() {
                   compositorMode={hwaForge.compositorMode}
                   onSelectHwa={(id) => setHwaForge((prev) => focusHwa(prev, id))}
                   onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
+                  onHwaIoEvent={handleHwaIoEvent}
+                  onCycleFocus={handleCycleHwaFocus}
                 />
                 <p className="text-[11px] font-mono text-slate-500 text-center">
-                  Click any HWA to focus · Drag title bars to reposition inside /dev/fb0
+                  Click/type/scroll inside HWAs · Drag title bar to move · Drag corner to resize · Tab cycles focus
                 </p>
               </div>
             </div>
@@ -964,11 +1048,14 @@ export default function App() {
               onFocus={(id) => setHwaForge((prev) => focusHwa(prev, id))}
               onToggleVisible={(id) => setHwaForge((prev) => toggleHwaVisibility(prev, id))}
               onToggleMinimize={(id) => setHwaForge((prev) => toggleHwaMinimized(prev, id))}
-              onRemove={(id) => setHwaForge((prev) => removeHwa(prev, id))}
+              onToggleMaximize={(id) => setHwaForge((prev) => toggleHwaMaximized(prev, id))}
+              onRemove={(id) => handleHwaIoEvent(id, { type: 'close' })}
               onTile={() => setHwaForge((prev) => tileHwasOnFb0(prev))}
               onRecombineTop={handleRecombineTopHwas}
               onClearAll={() => setHwaForge((prev) => clearAllHwas(prev))}
               onSetMode={(m: Fb0CompositorMode) => setHwaForge((prev) => setCompositorMode(prev, m))}
+              onHwaIoEvent={handleHwaIoEvent}
+              onCommitForge={setHwaForge}
             />
           </div>
         )}
@@ -995,6 +1082,15 @@ export default function App() {
             onToggleAll={(enabled: boolean) =>
               setCapabilities((prev) => setAllCapabilitiesEnabled(prev, enabled))
             }
+          />
+        )}
+
+        {activeTab === 'docs' && (
+          <DocumentationView
+            onNavigateTab={(t) => setActiveTab(t)}
+            onOpenEncyclopediaOnFb0={() => handleOpenEncyclopediaHwa()}
+            encyclopediaHwa={hwaForge.hwas.find((h) => h.archetype === 'encyclopedia') ?? null}
+            onHwaIoEvent={handleHwaIoEvent}
           />
         )}
 

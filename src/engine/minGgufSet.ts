@@ -30,13 +30,29 @@ import {
   emitHwaBundleCode,
   formatSealHex,
   generateHwaOnFb0,
+  hwaCodeExt,
+  queryHwaAnswerSet,
   recombineHwas,
   setCompositorMode,
   tileHwasOnFb0,
+  validateHwaDepth3,
 } from './fb0HwaForge';
+import {
+  normalizeSpecText,
+  runHwaAmalgamPipeline,
+  serializeDiplomatArtifact,
+  serializeProfessorArtifact,
+  serializeResearcherArtifact,
+} from './hwaAmalgamPipeline';
+import {
+  extractQualiaDefinitions,
+  hasLogicalDomainKeyword,
+  isQualiaOnlyUtterance,
+  parseHumanLanguageSpec,
+} from './humanLanguageSpec';
 
 export type ConsoleRoleMode = 'auto' | 'diplomat' | 'engineer';
-export type ConsoleSpeaker = 'user' | 'diplomat' | 'engineer' | 'system';
+export type ConsoleSpeaker = 'user' | 'diplomat' | 'researcher' | 'professor' | 'engineer' | 'system';
 
 export type GgufShardId =
   | 'vocab-bridge'
@@ -399,21 +415,38 @@ export interface ConsoleMessage {
   speaker: ConsoleSpeaker;
   text: string;
   timestamp: string;
-  codeLang?: HwaCodeLang;
+  codeLang?: HwaCodeLang | 'json';
   emittedCode?: string;
   emittedFilename?: string;
+  stepHandoffIn?: string;
+  stepHandoffOut?: string;
+  chainVerified?: boolean;
   spawnedHwaSymbol?: string;
 }
 
 export interface ProcessConsoleResult {
-  speaker: 'diplomat' | 'engineer' | 'system';
+  speaker: 'diplomat' | 'researcher' | 'professor' | 'engineer' | 'system';
   reply: string;
   nextForge: Fb0HwaForgeState;
   requestedProfileId?: GgufProfileId;
-  codeLang?: HwaCodeLang;
+  codeLang?: HwaCodeLang | 'json';
   emittedCode?: string;
   emittedFilename?: string;
+  stepHandoffIn?: string;
+  stepHandoffOut?: string;
+  chainVerified?: boolean;
   spawnedHwaSymbol?: string;
+  pipelineSteps?: Array<{
+    speaker: 'diplomat' | 'researcher' | 'professor' | 'engineer';
+    text: string;
+    codeLang?: HwaCodeLang | 'json';
+    emittedCode?: string;
+    emittedFilename?: string;
+    stepHandoffIn?: string;
+    stepHandoffOut?: string;
+    chainVerified?: boolean;
+  }>;
+  nextSpecHistory?: string[];
   nextTurnCount: number;
 }
 
@@ -491,18 +524,42 @@ const ENGINEER_TRIGGERS = [
   'hpp',
   'header file',
   'source code',
+  'hwa <',
+  'query hwa',
+  'factum',
+  'datum',
+  'lisp',
+  'asm',
+  'amalgam',
+  'min_depth',
+  'depth3',
+  'qtgrid',
+  'tic-tac-toe',
+  'tic tac toe',
+  'tictactoe',
 ];
+
+function isHandoffToEngineer(lower: string): boolean {
+  return (
+    /\b(ask|tell|have|send|pass|hand\s*(it\s*)?off\s*to|give\s*(it\s*)?to|route\s*to|let)\s+(the\s+)?engine+r\w*/i.test(lower) ||
+    /\b(build|make|create|spawn|generate|ship|do|run)\s+(it|that|this|one|hwa|the\s+hwa|an\s+hwa|amalgam)\b/i.test(lower) ||
+    /^(go ahead|ship it|let'?s build|make hwa|build hwa|build it|make it)$/i.test(lower.trim())
+  );
+}
 
 function isEngineerIntent(lower: string): boolean {
   if (lower.startsWith('/')) return true;
+  if (isHandoffToEngineer(lower)) return true;
   if (ENGINEER_TRIGGERS.some((t) => lower.includes(t))) return true;
-  if (/\b(hwa|fb0|blitter|framebuffer|codegen|compile)\b/.test(lower) && /\b(make|build|create|emit|spawn|show|generate|write|code|tile|clear|remove|list)\b/.test(lower)) {
+  if (/\b(hwa|fb0|blitter|framebuffer|codegen|compile)\b/.test(lower) && /\b(make|build|create|emit|spawn|show|generate|write|code|tile|clear|remove|list|query)\b/.test(lower)) {
     return true;
   }
   return false;
 }
 
 function detectCodeLang(lower: string): HwaCodeLang {
+  if (lower.includes('lisp') || lower.includes('scheme') || lower.includes('sexp') || lower.includes('.lisp')) return 'lisp';
+  if (lower.includes('assembly') || /\basm\b/.test(lower) || lower.includes('.asm') || lower.includes('.s')) return 'asm';
   if (lower.includes('hpp') || lower.includes('header')) return 'hpp';
   if (lower.includes('typescript') || /\bts\b/.test(lower) || lower.includes('.ts')) return 'ts';
   return 'cpp';
@@ -630,19 +687,51 @@ export function processFb0ConsoleInput(
   roleMode: ConsoleRoleMode,
   forge: Fb0HwaForgeState,
   turnCount: number,
-  options: { bounds?: Fb0Bounds; ggufStatus?: MinGgufMountStatus } = {}
+  options: { bounds?: Fb0Bounds; ggufStatus?: MinGgufMountStatus; specHistory?: readonly string[] } = {}
 ): ProcessConsoleResult {
   const input = rawInput.trim();
   const lower = input.toLowerCase();
   const nextTurnCount = turnCount + 1;
   const bounds = options.bounds;
   const ggufStatus = options.ggufStatus;
+  const specHistory = options.specHistory ? [...options.specHistory] : [];
 
   if (!input) {
     return {
       speaker: 'system',
       reply: 'Type a message for the Diplomat or a build command for the Engineer.',
       nextForge: forge,
+      nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/spec clear' || lower === '/spec reset') {
+    return {
+      speaker: 'diplomat',
+      reply: 'Cleared pending human-language spec buffer. Start a fresh idea anytime.',
+      nextForge: forge,
+      nextSpecHistory: [],
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/spec') {
+    if (specHistory.length === 0) {
+      return {
+        speaker: 'diplomat',
+        reply: 'No pending spec queued. Mention a widget/game (e.g. "let\'s play tic-tac-toe") and optional definable qualia (e.g. "fun interface", "retro crisp").',
+        nextForge: forge,
+        nextSpecHistory: specHistory,
+        nextTurnCount,
+      };
+    }
+    const parsed = parseHumanLanguageSpec(specHistory);
+    return {
+      speaker: 'diplomat',
+      reply: `Pending spec (${specHistory.length} turn${specHistory.length === 1 ? '' : 's'}): ${parsed.summary}\n• Logical predicates: [${parsed.logical.predicates.join(', ')}]\n• Definable qualia: ${parsed.qualia.map((q) => `${q.id}(${q.definition})`).join('; ')}\nSay "ask the engineer" or "make hwa" to build it, or "/spec clear" to reset.`,
+      nextForge: forge,
+      nextSpecHistory: specHistory,
       nextTurnCount,
     };
   }
@@ -651,8 +740,60 @@ export function processFb0ConsoleInput(
     return {
       speaker: 'system',
       reply:
-        'Commands: /gguf (list active shards), /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos (deployment headroom & specialists), /hwas (list mounted windows), /tile (arrange across /dev/fb0), /recombine (merge top 2 graphical HWAs), /emit [cpp|hpp|ts], /mode [wave_and_hwa|hwa_only|wave_only], /clear (remove non-console HWAs).',
+        'Commands: /spec [clear] (view/reset pending logical && qualia spec), /amalgam <spec> (multi-step Diplomat→Researcher→Professor→Engineer build), /depth3 (inspect strict min_depth=3 L1/L2/L3), HWA <> or /query HWA <> (recursive addition answer set), /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
       nextForge: forge,
+      nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/depth3' || lower === '/depth' || lower === 'depth3' || lower === 'min_depth') {
+    const target = findTargetHwa(forge, lower);
+    if (!target) {
+      return {
+        speaker: 'professor',
+        reply: 'No active HWA mounted to inspect for min_depth = 3.',
+        nextForge: forge,
+        nextTurnCount,
+      };
+    }
+    const v = validateHwaDepth3(target.depth3);
+    const l1 = `L1 Structure: ${target.depth3.structure.kind}(${target.depth3.structure.rows}×${target.depth3.structure.cols}) · ${target.depth3.structure.slots.length} slots`;
+    const l2 = `L2 FSM: state=${target.depth3.fsm.currentState} (${target.depth3.fsm.states.map((s) => s.id).join(' | ')}) · ${target.depth3.fsm.transitions.length} transitions`;
+    const l3 = `L3 Q<T> (${target.depth3.elements.length}): ${target.depth3.elements.map((e) => `${e.qtType}:${e.id}@${e.structureSlotId}[${e.fsmStateIds.join(',')}]`).join('; ')}`;
+    return {
+      speaker: 'professor',
+      reply: `${target.symbolName} — strict min_depth=${v.minDepth} (actual=${v.actualDepth}, valid=${v.valid ? 'YES' : 'NO'})\n• ${l1}\n• ${l2}\n• ${l3}`,
+      nextForge: forge,
+      nextTurnCount,
+    };
+  }
+
+  if (
+    lower.startsWith('/query') ||
+    lower.startsWith('query hwa') ||
+    /^hwa\s*<[^>]*>$/i.test(input.trim())
+  ) {
+    const rawQuery = input.replace(/^\/query\s*/i, '').trim() || 'HWA <>';
+    const ans = queryHwaAnswerSet(forge, rawQuery);
+    const traceLines = ans.trace
+      .map((s) => `  d=${s.depth}: ${s.expr} => E=${s.partialEnergySumQ16} Q16 (clamp ${s.clampedPartialQ16})`)
+      .join('\n');
+    const checksOk = ans.equationChecks.allVerified ? '0x1F OK' : 'CHECK';
+    const replyLines = [
+      `Answer set for ${ans.query} [${checksOk}, base=()]`,
+      `• Matched: ${ans.reduction.count} · EnergySum: ${ans.reduction.energySumQ16} Q16 (BAN3: ${ans.reduction.clampedEnergyQ16}) · Weights: ${ans.reduction.weightSumQ8} Q8 · Ticks: ${ans.reduction.tickSum}`,
+      `• FactumSum64: ${ans.reduction.factumSumHex64} · DatumSum64: ${ans.reduction.datumSumHex64}`,
+      `• RingCons64: ${ans.reduction.ringConsHex64} · Digest: ${ans.reduction.answerDigestHex64}`,
+      traceLines ? `Trace (recursive addition):\n${traceLines}` : 'Trace: () -> 0',
+    ].join('\n');
+    return {
+      speaker: 'engineer',
+      reply: replyLines,
+      nextForge: forge,
+      codeLang: 'lisp',
+      emittedCode: ans.sExpr,
+      emittedFilename: 'hwa_query_answer_set.lisp',
       nextTurnCount,
     };
   }
@@ -814,14 +955,53 @@ export function processFb0ConsoleInput(
     };
   }
 
+  const hasDomain = hasLogicalDomainKeyword(input);
+  const foundQualia = extractQualiaDefinitions(input);
+  const isQualiaTurn = isQualiaOnlyUtterance(input);
+  const explicitHandoff = isHandoffToEngineer(lower);
+  const isBuildVerb =
+    lower.startsWith('/amalgam') ||
+    explicitHandoff ||
+    /\b(make|build|create|spawn|generate|emit|write)\b/i.test(lower);
+
+  // Capture conversational logical/qualia ideas (e.g. "let's play a simple game of tic-tac-toe")
+  // in Diplomat's pending spec buffer instead of immediately treating them as one-shot build commands.
+  const isPassiveSpecIdea =
+    roleMode !== 'engineer' &&
+    !lower.startsWith('/') &&
+    !isBuildVerb &&
+    (hasDomain || isQualiaTurn);
+
   const routeToEngineer =
-    roleMode === 'engineer' || (roleMode === 'auto' && isEngineerIntent(lower));
+    roleMode === 'engineer' ||
+    (roleMode === 'auto' && !isPassiveSpecIdea && isEngineerIntent(lower));
 
   if (!routeToEngineer) {
+    let nextSpecHistory = specHistory;
+    if (hasDomain || foundQualia.length > 0) {
+      nextSpecHistory = [...specHistory, input].slice(-6);
+      const parsed = parseHumanLanguageSpec(nextSpecHistory);
+      const qDesc =
+        foundQualia.length > 0
+          ? `Defined qualia: ${foundQualia.map((q) => `${q.id} (${q.definition})`).join(' · ')}. `
+          : '';
+      const reply = isQualiaTurn && specHistory.length === 0
+        ? `Got that qualium — ${qDesc}Current spec: ${parsed.summary}. Tell me what widget or game to apply it to (e.g. "tic-tac-toe", "graph calc", "paint"), then say "ask the engineer" or "make hwa".`
+        : `${qDesc}Queued in spec (${nextSpecHistory.length} turn${nextSpecHistory.length === 1 ? '' : 's'}): ${parsed.summary}. Add more feel/qualia (like "fun", "retro", "calm", "snappy") or say "ask the engineer" / "make hwa" to build it on /dev/fb0.`;
+      return {
+        speaker: 'diplomat',
+        reply,
+        nextForge: forge,
+        nextSpecHistory,
+        nextTurnCount,
+      };
+    }
+
     return {
       speaker: 'diplomat',
       reply: generateDiplomatReply(input, forge, turnCount, ggufStatus),
       nextForge: forge,
+      nextSpecHistory,
       nextTurnCount,
     };
   }
@@ -842,10 +1022,10 @@ export function processFb0ConsoleInput(
       };
     }
     const lang = detectCodeLang(lower);
-    const ext = lang === 'hpp' ? '_organ.hpp' : lang === 'ts' ? '.ts' : '.cpp';
+    const ext = hwaCodeExt(lang);
     return {
       speaker: 'engineer',
-      reply: `Emitted ${target.symbolName}${ext} (slot ${target.slot}${target.slot === 0 ? ' · HOLON_1' : ''}, seal ${formatSealHex(target.seal)}, BAN3 ±0x7000).`,
+      reply: `Emitted ${target.symbolName}${ext} (slot ${target.slot}${target.slot === 0 ? ' · HOLON_1' : ''}, seal ${formatSealHex(target.seal)}, BAN3 ±0x7000, stage 0x${target.algebra.stageMask.toString(16).toUpperCase().padStart(2, '0')}).`,
       nextForge: forge,
       codeLang: lang,
       emittedCode: emitHwaBundleCode(target, lang),
@@ -854,38 +1034,97 @@ export function processFb0ConsoleInput(
     };
   }
 
-  const cleanedIntent = input
-    .replace(/^(please\s+)?(can you\s+)?(generate|spawn|build|create|make|write)\s+(me\s+)?(a\s+|an\s+|the\s+)?(simple\s+)?(hwa\s+)?(for\s+)?/i, '')
-    .trim();
-  const spawnPrompt = cleanedIntent.length > 0 ? cleanedIntent : input;
+  const cleanedIntent = normalizeSpecText(input);
+
+  // If the command is a handoff/build trigger like "ask the engineert" or "Make hwa"
+  // and Diplomat has queued turns, compile the full accumulated human-language spec!
+  const currentIsBareTrigger =
+    !hasDomain &&
+    (explicitHandoff ||
+      cleanedIntent.length === 0 ||
+      /^(hwa|it|that|this|amalgam|widget|one)$/i.test(cleanedIntent));
+  const usePendingHistory =
+    !lower.startsWith('/amalgam ') &&
+    specHistory.length > 0 &&
+    (currentIsBareTrigger || isQualiaTurn);
+
+  const priorQualiaTurns = specHistory.filter((u) => isQualiaOnlyUtterance(u));
+  const utterancesForBuild: string[] = usePendingHistory
+    ? [...specHistory, ...(foundQualia.length > 0 && !specHistory.includes(input) ? [input] : [])]
+    : hasDomain || foundQualia.length > 0
+      ? [...priorQualiaTurns, input]
+      : [cleanedIntent.length > 0 ? cleanedIntent : input];
+
+  const spawnPrompt = usePendingHistory || (priorQualiaTurns.length > 0 && hasDomain)
+    ? utterancesForBuild.join(' · ')
+    : cleanedIntent.length > 0
+      ? cleanedIntent
+      : input;
   const lang = detectCodeLang(lower);
-  const ext = lang === 'hpp' ? '_organ.hpp' : lang === 'ts' ? '.ts' : '.cpp';
+  const ext = hwaCodeExt(lang);
 
-  // Keep spawned graphical HWAs comfortably on the left side when wide screen-sized console HWA is open
-  const wide = bounds && bounds.w >= 900;
-  const spawnW = wide ? 300 : undefined;
-  const spawnH = wide ? 220 : undefined;
-  const spawnX = wide ? 24 + ((forge.hwas.length * 28) % Math.max(80, Math.floor(bounds.w * 0.35))) : undefined;
-  const spawnY = wide ? 24 + ((forge.hwas.length * 24) % Math.max(80, bounds.h - 320)) : undefined;
-
-  const nextForge = generateHwaOnFb0(forge, spawnPrompt, {
-    bounds,
-    w: spawnW,
-    h: spawnH,
-    x: spawnX,
-    y: spawnY,
-  });
-  const spawned = nextForge.hwas[nextForge.hwas.length - 1];
+  const pipeline = runHwaAmalgamPipeline(forge, spawnPrompt, bounds, utterancesForBuild);
+  const spawned = pipeline.hwa;
+  const dip = pipeline.session.diplomat!;
+  const res = pipeline.session.researcher!;
+  const prof = pipeline.session.professor!;
+  const eng = pipeline.session.engineer!;
+  const hl = dip.humanLanguage;
   const swrastTag = ggufStatus?.swrastReady ? ' · SwRast/Ray4 linked' : '';
+  const fmt64 = (v: bigint) => `0x${(v & 0xffffffffffffffffn).toString(16).toUpperCase().padStart(16, '0')}`;
+  const dipToResOk = res.inHandoff64 === dip.handoff64;
+  const resToProfOk = prof.inHandoff64 === res.handoff64;
+  const profToEngOk = eng.inHandoff64 === prof.handoff64;
+  const chainVerified = dipToResOk && resToProfOk && profToEngOk && prof.allPassed;
+
+  const pipelineSteps: NonNullable<ProcessConsoleResult['pipelineSteps']> = [
+    {
+      speaker: 'diplomat',
+      text: `Step 1 (Intake · ${dip.specId}): ${hl.summary} · predicates [${hl.logical.predicates.join(', ')}] · qualia [${hl.qualia.map((q) => `${q.id}:${q.accentHex}`).join(', ')}]${usePendingHistory ? ` (folded ${utterancesForBuild.length} turn${utterancesForBuild.length === 1 ? '' : 's'})` : ''}. Passing brief to Researcher.`,
+      codeLang: 'json',
+      emittedFilename: 'step1_diplomat_brief.json',
+      emittedCode: serializeDiplomatArtifact(dip),
+      stepHandoffOut: fmt64(dip.handoff64),
+      chainVerified: hl.logical.predicates.length > 0 && hl.qualia.length > 0,
+    },
+    {
+      speaker: 'researcher',
+      text: `Step 2 (Research · ${res.recommendedStructure}): Data [${res.dataStructures.join('; ')}] · Algorithms [${res.algorithms.join('; ')}] · I/O [${res.ioChannels.slice(0, 5).join(', ')}] · qualia [${res.qualiaBindings.map((q) => q.id).join(', ')}]. Handing dossier to Professor.`,
+      codeLang: 'json',
+      emittedFilename: 'step2_researcher_dossier.json',
+      emittedCode: serializeResearcherArtifact(dip, res),
+      stepHandoffIn: fmt64(res.inHandoff64),
+      stepHandoffOut: fmt64(res.handoff64),
+      chainVerified: dipToResOk,
+    },
+    {
+      speaker: 'professor',
+      text: `Step 3 (Rubric · min_depth=3 ${prof.allPassed ? 'APPROVED' : 'HOLD'}): ${prof.formalTheorem} (${prof.slotCount} L1 slots · ${prof.stateCount} L2 states · ${prof.elementCount} L3 Q<T> · qualia=${prof.verifiedQualiaCount} · hl64=${prof.humanLangHex64.slice(0, 10)}). Handing verified contract to Engineer.`,
+      codeLang: 'json',
+      emittedFilename: 'step3_professor_rubric.json',
+      emittedCode: serializeProfessorArtifact(res, prof),
+      stepHandoffIn: fmt64(prof.inHandoff64),
+      stepHandoffOut: fmt64(prof.handoff64),
+      chainVerified: resToProfOk && prof.allPassed,
+    },
+  ];
+
+  // Keep reference to generateHwaOnFb0 for compatibility if imported elsewhere
+  void generateHwaOnFb0;
 
   return {
     speaker: 'engineer',
-    reply: `Built ${spawned.symbolName} on /dev/fb0 @ (${spawned.x}, ${spawned.y}), ${spawned.w}×${spawned.h}, slot ${spawned.slot}${swrastTag}, seal ${formatSealHex(spawned.seal)}. Emitted ${ext} below.`,
-    nextForge,
+    reply: `Step 4–5 (Amalgam Built · ${chainVerified ? 'CHAIN OK' : 'CHAIN MISMATCH'}): ${spawned.symbolName} on /dev/fb0 @ (${spawned.x}, ${spawned.y}), ${spawned.w}×${spawned.h}, slot ${spawned.slot}${swrastTag}, seal ${formatSealHex(spawned.seal)}, strict min_depth=3 (${spawned.depth3.structure.kind}/${spawned.depth3.fsm.states.length}st/${spawned.depth3.elements.length}Q<T>), ${hl.summary}, energy=${spawned.energyQ16} Q16, stage 0x${spawned.algebra.stageMask.toString(16).toUpperCase().padStart(2, '0')}. Emitted ${ext} below.`,
+    nextForge: pipeline.nextForge,
     codeLang: lang,
     emittedCode: emitHwaBundleCode(spawned, lang),
     emittedFilename: `${spawned.symbolName.toLowerCase()}${ext}`,
+    stepHandoffIn: fmt64(eng.inHandoff64),
+    stepHandoffOut: fmt64(eng.handoff64),
+    chainVerified,
     spawnedHwaSymbol: spawned.symbolName,
+    pipelineSteps,
+    nextSpecHistory: [],
     nextTurnCount,
   };
 }

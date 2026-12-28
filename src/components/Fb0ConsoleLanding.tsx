@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -11,9 +12,13 @@ import {
   LayoutGrid,
   Minus,
   Maximize2,
+  Minimize2,
   Send,
+  ShieldCheck,
+  Square,
   Terminal,
   Trash2,
+  X,
 } from 'lucide-react';
 import { StandingWaveState } from '../engine/standingWave';
 import { formatHex8 } from '../engine/cqnlMath';
@@ -22,6 +27,7 @@ import {
   Fb0CompositorMode,
   Fb0HwaForgeState,
   HwaInstance,
+  HwaIoEventInput,
   formatSealHex,
 } from '../engine/fb0HwaForge';
 import {
@@ -34,6 +40,7 @@ import {
   MinGgufMountStatus,
 } from '../engine/minGgufSet';
 import { Fb0Canvas } from './Fb0Canvas';
+import { EncyclopediaHwaInspector } from './EncyclopediaHwaInspector';
 
 interface Fb0ConsoleLandingProps {
   waveRef: React.MutableRefObject<StandingWaveState>;
@@ -58,12 +65,21 @@ interface Fb0ConsoleLandingProps {
   onMoveHwa: (id: string, x: number, y: number, bounds: Fb0Bounds) => void;
   onResizeHwa: (id: string, w: number, h: number, bounds: Fb0Bounds) => void;
   onToggleMinimizeHwa: (id: string) => void;
+  onToggleMaximizeHwa?: (id: string, bounds: Fb0Bounds) => void;
+  onCloseHwa?: (id: string) => void;
+  onHwaIoEvent?: (targetId: string, event: HwaIoEventInput, boundsOverride?: Fb0Bounds) => void;
+  onCycleFocus?: (reverse: boolean) => void;
   onEnsureConsoleHwa: (bounds: Fb0Bounds) => void;
   onSetMode: (mode: Fb0CompositorMode) => void;
   onTile: (bounds: Fb0Bounds) => void;
   onRecombineTop: () => void;
   onClearWave: () => void;
   onClearHwas: () => void;
+  pendingSpecSummary?: string;
+  pendingSpecTurns?: number;
+  onClearPendingSpec?: () => void;
+  onOpenDocs?: () => void;
+  onOpenEncyclopediaHwa?: (bounds: Fb0Bounds) => void;
 }
 
 const ROLE_MODES: ReadonlyArray<{ id: ConsoleRoleMode; label: string }> = [
@@ -79,12 +95,13 @@ const COMPOSITOR_MODES: ReadonlyArray<{ id: Fb0CompositorMode; label: string }> 
 ];
 
 const QUICK_PROMPTS: ReadonlyArray<string> = [
-  'Hi!',
-  'Explain gravity simply',
-  'Build a mario game',
-  'Make a 6NF grid',
-  '/4dos',
-  '/emit cpp',
+  'encyclopedia := HWA',
+  "let's play tic-tac-toe",
+  'fun interface',
+  'ask the engineer',
+  'amalgam paint + 6NF grid',
+  '/depth3',
+  'HWA <>',
 ];
 
 export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
@@ -110,18 +127,32 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
   onMoveHwa,
   onResizeHwa,
   onToggleMinimizeHwa,
+  onToggleMaximizeHwa,
+  onCloseHwa,
+  onHwaIoEvent,
+  onCycleFocus,
   onEnsureConsoleHwa,
   onSetMode,
   onTile,
   onRecombineTop,
   onClearWave,
   onClearHwas,
+  pendingSpecSummary,
+  pendingSpecTurns,
+  onClearPendingSpec,
+  onOpenDocs,
+  onOpenEncyclopediaHwa,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<Fb0Bounds>({ w: 1280, h: 780 });
   const [showGgufDrawer, setShowGgufDrawer] = useState<boolean>(false);
+  const [showEncInspector, setShowEncInspector] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({});
+  const toggleStepArtifact = (msgId: string, currentlyOpen: boolean) => {
+    setExpandedStepIds((prev) => ({ ...prev, [msgId]: !currentlyOpen }));
+  };
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
@@ -185,6 +216,10 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputValue.trim()) return;
+    if (consoleHwa && onHwaIoEvent) {
+      onHwaIoEvent(consoleHwa.id, { type: 'input', text: inputValue.trim() }, stageSize);
+      onHwaIoEvent(consoleHwa.id, { type: 'key_down', key: 'Enter', code: 'Enter' }, stageSize);
+    }
     onSendMessage(inputValue.trim());
   };
 
@@ -236,8 +271,22 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
     );
   };
 
-  const handleWinHeaderPointerUp = () => {
+  const handleWinHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragWinRef.current;
     dragWinRef.current = null;
+    if (!drag || !consoleHwa) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      onHwaIoEvent?.(
+        drag.id,
+        {
+          type: 'move',
+          rect: { x: drag.origX + dx, y: drag.origY + dy, w: consoleHwa.w, h: consoleHwa.h },
+        },
+        stageSize
+      );
+    }
   };
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -266,20 +315,38 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
     );
   };
 
-  const handleResizePointerUp = () => {
+  const handleResizePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const resize = resizeWinRef.current;
     resizeWinRef.current = null;
+    if (!resize || !consoleHwa) return;
+    const dx = e.clientX - resize.startX;
+    const dy = e.clientY - resize.startY;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      onHwaIoEvent?.(
+        resize.id,
+        {
+          type: 'resize',
+          rect: { x: consoleHwa.x, y: consoleHwa.y, w: resize.origW + dx, h: resize.origH + dy },
+        },
+        stageSize
+      );
+    }
   };
 
   const speakerLabelClass = (speaker: ConsoleMessage['speaker']): string => {
     if (speaker === 'diplomat') return 'text-emerald-400';
+    if (speaker === 'researcher') return 'text-sky-400';
+    if (speaker === 'professor') return 'text-violet-400';
     if (speaker === 'engineer') return 'text-amber-300';
     if (speaker === 'user') return 'text-cyan-300';
     return 'text-slate-400';
   };
 
   const speakerLabelText = (speaker: ConsoleMessage['speaker']): string => {
-    if (speaker === 'diplomat') return 'DIPLOMAT · HS-EN';
-    if (speaker === 'engineer') return 'ENGINEER · HWA';
+    if (speaker === 'diplomat') return 'DIPLOMAT · INTAKE';
+    if (speaker === 'researcher') return 'RESEARCHER · DOSSIER';
+    if (speaker === 'professor') return 'PROFESSOR · D3 RUBRIC';
+    if (speaker === 'engineer') return 'ENGINEER · AMALGAM';
     if (speaker === 'user') return 'YOU';
     return 'SYS · /dev/fb0';
   };
@@ -469,44 +536,103 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
               {msg.text}
             </p>
 
-            {msg.emittedCode && msg.emittedFilename && (
-              <div className="mt-1.5 border border-slate-800 rounded-sm bg-[#05080f] overflow-hidden min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 border-b border-slate-800 bg-[#0a0f1a] text-[10px] font-mono">
-                  <span className="text-cyan-300 truncate">{msg.emittedFilename}</span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyCode(msg.id, msg.emittedCode!)}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
-                    >
-                      {copiedId === msg.id ? (
-                        <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
-                      ) : (
-                        <Copy className="w-2.5 h-2.5" aria-hidden="true" />
+            {msg.emittedCode && msg.emittedFilename && (() => {
+              const isOpen =
+                expandedStepIds[msg.id] ?? (msg.codeLang !== 'json');
+              const shortHex = (h?: string) => (h ? `${h.slice(0, 10)}…` : '');
+              return (
+                <div className="mt-1.5 border border-slate-800 rounded-sm bg-[#05080f] overflow-hidden min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 border-b border-slate-800 bg-[#0a0f1a] text-[10px] font-mono">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="text-cyan-300 truncate">{msg.emittedFilename}</span>
+                      {typeof msg.chainVerified === 'boolean' && (
+                        <span
+                          className={`px-1 py-0.5 rounded-xs text-[9px] font-semibold ${
+                            msg.chainVerified
+                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                          }`}
+                        >
+                          {msg.chainVerified ? 'CHAIN OK' : 'MISMATCH'}
+                        </span>
                       )}
-                      <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadCode(msg.emittedFilename!, msg.emittedCode!)}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
-                    >
-                      <Download className="w-2.5 h-2.5" aria-hidden="true" />
-                      <span>Save</span>
-                    </button>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleStepArtifact(msg.id, isOpen)}
+                        aria-expanded={isOpen}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
+                      >
+                        {isOpen ? (
+                          <ChevronUp className="w-2.5 h-2.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="w-2.5 h-2.5" aria-hidden="true" />
+                        )}
+                        <span>{isOpen ? 'Hide' : 'View'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyCode(msg.id, msg.emittedCode!)}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
+                      >
+                        {copiedId === msg.id ? (
+                          <Check className="w-2.5 h-2.5 text-emerald-400" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-2.5 h-2.5" aria-hidden="true" />
+                        )}
+                        <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadCode(msg.emittedFilename!, msg.emittedCode!)}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-slate-700 bg-[#070a12] text-slate-300 hover:text-slate-100 cursor-pointer"
+                      >
+                        <Download className="w-2.5 h-2.5" aria-hidden="true" />
+                        <span>Save</span>
+                      </button>
+                    </div>
                   </div>
+                  {(msg.stepHandoffIn || msg.stepHandoffOut) && (
+                    <div className="px-2.5 py-1 border-b border-slate-800/70 bg-[#070b14] text-[9.5px] font-mono text-slate-400 tabular-nums flex flex-wrap items-center gap-x-2">
+                      {msg.stepHandoffIn && <span>in {shortHex(msg.stepHandoffIn)}</span>}
+                      {msg.stepHandoffIn && msg.stepHandoffOut && <span className="text-slate-600">→</span>}
+                      {msg.stepHandoffOut && <span>out {shortHex(msg.stepHandoffOut)}</span>}
+                    </div>
+                  )}
+                  {isOpen && (
+                    <pre className="p-2.5 text-[10.5px] font-mono text-slate-300 overflow-x-auto max-h-48 leading-relaxed">
+                      {msg.emittedCode}
+                    </pre>
+                  )}
                 </div>
-                <pre className="p-2.5 text-[10.5px] font-mono text-slate-300 overflow-x-auto max-h-40 leading-relaxed">
-                  {msg.emittedCode}
-                </pre>
-              </div>
-            )}
+              );
+            })()}
           </article>
         ))}
       </div>
 
       {/* Quick Prompts + Anchored Text I/O Input Bar */}
       <div className="border-t border-slate-800 bg-[#0b101b] px-3 py-2 space-y-1.5 shrink-0">
+        {pendingSpecSummary && (
+          <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-sm border border-pink-500/40 bg-pink-500/10 text-[10.5px] font-mono text-pink-200 min-w-0">
+            <span className="truncate">
+              Spec ({pendingSpecTurns ?? 1}t): {pendingSpecSummary}
+            </span>
+            {onClearPendingSpec && (
+              <button
+                type="button"
+                onClick={onClearPendingSpec}
+                title="Clear pending human-language spec"
+                aria-label="Clear pending spec"
+                className="shrink-0 p-0.5 rounded-sm text-pink-300 hover:text-white hover:bg-pink-500/25 cursor-pointer"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap gap-1">
           {QUICK_PROMPTS.map((q) => (
             <button
@@ -574,6 +700,8 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
             compositorMode={forge.compositorMode}
             onSelectHwa={onSelectHwa}
             onMoveHwa={(id, x, y) => onMoveHwa(id, x, y, stageSize)}
+            onHwaIoEvent={(id, ev) => onHwaIoEvent?.(id, ev, stageSize)}
+            onCycleFocus={onCycleFocus}
           />
 
           {/* Folded Interactive Text I/O Console HWA Window */}
@@ -624,7 +752,11 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
                     aria-label={consoleHwa.minimized ? 'Restore Text I/O Console HWA' : 'Minimize Text I/O Console HWA'}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onToggleMinimizeHwa(consoleHwa.id);
+                      if (onHwaIoEvent) {
+                        onHwaIoEvent(consoleHwa.id, { type: 'minimize' }, stageSize);
+                      } else {
+                        onToggleMinimizeHwa(consoleHwa.id);
+                      }
                     }}
                     className="p-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
                   >
@@ -633,6 +765,44 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
                     ) : (
                       <Minus className="w-3 h-3" aria-hidden="true" />
                     )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={consoleHwa.io.maximized ? 'Unmaximize Text I/O Console HWA' : 'Maximize Text I/O Console HWA'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onHwaIoEvent) {
+                        onHwaIoEvent(
+                          consoleHwa.id,
+                          { type: consoleHwa.io.maximized ? 'restore' : 'maximize' },
+                          stageSize
+                        );
+                      } else {
+                        onToggleMaximizeHwa?.(consoleHwa.id, stageSize);
+                      }
+                    }}
+                    className="p-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
+                  >
+                    {consoleHwa.io.maximized ? (
+                      <Minimize2 className="w-3 h-3" aria-hidden="true" />
+                    ) : (
+                      <Square className="w-2.5 h-2.5" aria-hidden="true" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Close Text I/O Console HWA"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onCloseHwa) {
+                        onCloseHwa(consoleHwa.id);
+                      } else {
+                        onHwaIoEvent?.(consoleHwa.id, { type: 'close' }, stageSize);
+                      }
+                    }}
+                    className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -706,6 +876,36 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
                 <span>Console</span>
               </button>
 
+              {onOpenEncyclopediaHwa && (
+                <button
+                  type="button"
+                  onClick={() => onOpenEncyclopediaHwa(stageSize)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-violet-500/60 bg-violet-950/45 text-violet-200 hover:bg-violet-900/45 whitespace-nowrap cursor-pointer"
+                >
+                  <BookOpen className="w-3 h-3 text-violet-300" aria-hidden="true" />
+                  <span>encyclopedia := HWA</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowEncInspector(true)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-emerald-600/60 bg-emerald-950/35 text-emerald-200 hover:bg-emerald-900/40 whitespace-nowrap cursor-pointer"
+              >
+                <ShieldCheck className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                <span>Inspect Q&lt;T&gt; Tree</span>
+              </button>
+
+              {onOpenDocs && (
+                <button
+                  type="button"
+                  onClick={onOpenDocs}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-slate-700 bg-[#0a101d] text-slate-200 hover:border-violet-500/50 hover:text-violet-200 whitespace-nowrap cursor-pointer"
+                >
+                  <span>Docs Matrix</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onClearWave}
@@ -772,6 +972,29 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
               </span>
             </div>
             {consoleBodyContent}
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Deep Q<T> . HWA Encyclopedia Inspector Modal */}
+      {showEncInspector && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="encyclopedia := HWA Deep Q<T> Architecture Inspector"
+          className="fixed inset-0 z-[100] bg-[#04060c]/90 backdrop-blur-xs overflow-y-auto p-4 sm:p-6"
+        >
+          <div className="max-w-[1380px] mx-auto">
+            <EncyclopediaHwaInspector
+              hwa={forge.hwas.find((h) => h.archetype === 'encyclopedia') ?? null}
+              onHwaIoEvent={
+                onHwaIoEvent
+                  ? (targetId, event) => onHwaIoEvent(targetId, event, stageSize)
+                  : undefined
+              }
+              onCloseModal={() => setShowEncInspector(false)}
+              compactHeader
+            />
           </div>
         </div>
       )}

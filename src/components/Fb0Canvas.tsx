@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Q16_BAN3 } from '../engine/cqnlMath';
 import { StandingWaveState } from '../engine/standingWave';
 import {
@@ -6,6 +6,8 @@ import {
   FB0_W,
   Fb0CompositorMode,
   HwaInstance,
+  HwaIoEventInput,
+  hitTestHwaWindowAction,
   renderHwaToFb0Canvas,
 } from '../engine/fb0HwaForge';
 
@@ -27,12 +29,15 @@ interface Fb0CanvasProps {
   compositorMode?: Fb0CompositorMode;
   onSelectHwa?: (id: string) => void;
   onMoveHwa?: (id: string, x: number, y: number) => void;
+  onHwaIoEvent?: (targetId: string, event: HwaIoEventInput) => void;
+  onCycleFocus?: (reverse: boolean) => void;
 }
 
 /**
  * /dev/fb0 Live Multimodal Standing-Wave Scratchpad & HWA Compositor (ebbe_fb 0x9E3C).
- * Supports both canonical 384x384 scratchpads and full screen-sized desktop dimensions.
- * 8x8 = 64 spatial patches map 1:1 with WAVE_N = 64 standing-wave nodes.
+ * Captures standard windowing toolkit actions (focus, blur, move, resize, minimize,
+ * maximize/restore, close, double-click, wheel, click, pointer, key, text input)
+ * and dispatches them bi-directionally to the target HWA mailbox.
  */
 export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   waveRef,
@@ -52,6 +57,8 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   compositorMode = 'wave_only',
   onSelectHwa,
   onMoveHwa,
+  onHwaIoEvent,
+  onCycleFocus,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const waveBufferRef = useRef<HTMLCanvasElement | null>(null);
@@ -61,14 +68,27 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   const fitToCanvasRef = useRef(fitToCanvas);
   const activeIdRef = useRef(activeHwaId);
   const modeRef = useRef<Fb0CompositorMode>(compositorMode);
+  const fitTransformRef = useRef<{ scale: number; offsetX: number; offsetY: number }>({
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+  });
+  const [hoverCursor, setHoverCursor] = useState<string>('default');
 
   const w = Math.max(fillViewport ? 200 : FB0_W, Math.round(canvasWidth));
   const h = Math.max(fillViewport ? 200 : FB0_H, Math.round(canvasHeight));
 
   const dragRef = useRef<{
     id: string;
+    kind: 'move' | 'resize' | 'body';
     offsetX: number;
     offsetY: number;
+    startX: number;
+    startY: number;
+    origW: number;
+    origH: number;
+    origX: number;
+    origY: number;
   } | null>(null);
 
   runningRef.current = running;
@@ -78,7 +98,6 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   activeIdRef.current = activeHwaId;
   modeRef.current = compositorMode;
 
-  // Initialize or clear the persistent phosphor wave layer whenever size/clearToken changes
   useEffect(() => {
     let buf = waveBufferRef.current;
     if (!buf) {
@@ -143,7 +162,6 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
       const wbuf = waveBufferRef.current!;
       const bctx = wbuf.getContext('2d');
 
-      // Step 1: update persistent 8x8 phosphor wave layer
       if (bctx && mode !== 'hwa_only') {
         bctx.fillStyle = 'rgba(6, 8, 16, 0.08)';
         bctx.fillRect(0, 0, w, h);
@@ -192,7 +210,6 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
         }
       }
 
-      // Step 2: composite wave layer + generated HWAs onto /dev/fb0 output canvas
       ctx.fillStyle = '#060810';
       ctx.fillRect(0, 0, w, h);
 
@@ -242,6 +259,7 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
             offsetY = (h - maxY * scale) / 2;
           }
         }
+        fitTransformRef.current = { scale, offsetX, offsetY };
 
         ctx.save();
         if (scale < 1) {
@@ -267,52 +285,345 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
     return () => window.clearInterval(intervalId);
   }, [waveRef, weightsQ8Ref, w, h]);
 
-  const toCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
-    const rect = e.currentTarget.getBoundingClientRect();
+  const toCanvasCoords = (clientX: number, clientY: number, el: HTMLCanvasElement): { x: number; y: number } => {
+    const rect = el.getBoundingClientRect();
     const scaleX = w / Math.max(1, rect.width);
     const scaleY = h / Math.max(1, rect.height);
-    return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
-    };
+    const rawX = (clientX - rect.left) * scaleX;
+    const rawY = (clientY - rect.top) * scaleY;
+    const { scale, offsetX, offsetY } = fitTransformRef.current;
+    if (scale < 1 && scale > 0) {
+      return {
+        x: (rawX - offsetX) / scale,
+        y: (rawY - offsetY) / scale,
+      };
+    }
+    return { x: rawX, y: rawY };
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (modeRef.current === 'wave_only' || (!onSelectHwa && !onMoveHwa)) return;
-    const { x, y } = toCanvasCoords(e);
+  const findTopHit = (x: number, y: number) => {
     const hidden = new Set(hideIdsRef.current);
     const sortedTopDown = [...hwasRef.current]
       .filter((item) => item.visible && !hidden.has(item.id))
       .sort((a, b) => b.z - a.z);
-
     for (const hwa of sortedTopDown) {
-      const boxH = hwa.minimized ? 24 : hwa.h;
-      if (x >= hwa.x && x <= hwa.x + hwa.w && y >= hwa.y && y <= hwa.y + boxH) {
-        onSelectHwa?.(hwa.id);
-        if (onMoveHwa && y <= hwa.y + 24) {
-          dragRef.current = {
-            id: hwa.id,
-            offsetX: x - hwa.x,
-            offsetY: y - hwa.y,
-          };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }
-        break;
+      const hit = hitTestHwaWindowAction(hwa, x, y);
+      if (hit.zone !== 'none') {
+        return { hwa, ...hit };
       }
+    }
+    return null;
+  };
+
+  const emitOrFallbackFocus = (hwa: HwaInstance) => {
+    if (onHwaIoEvent) {
+      onHwaIoEvent(hwa.id, { type: 'focus' });
+    } else {
+      onSelectHwa?.(hwa.id);
     }
   };
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (modeRef.current === 'wave_only' || (!onSelectHwa && !onMoveHwa && !onHwaIoEvent)) return;
+    e.currentTarget.focus({ preventScroll: true });
+    const { x, y } = toCanvasCoords(e.clientX, e.clientY, e.currentTarget);
+    const hit = findTopHit(x, y);
+    if (!hit) return;
+
+    const { hwa, zone, localX, localY } = hit;
+
+    if (zone === 'close') {
+      onHwaIoEvent?.(hwa.id, { type: 'close', fbX: Math.round(x), fbY: Math.round(y), button: e.button });
+      return;
+    }
+    if (zone === 'maximize') {
+      onHwaIoEvent?.(hwa.id, {
+        type: hwa.io.maximized ? 'restore' : 'maximize',
+        fbX: Math.round(x),
+        fbY: Math.round(y),
+        button: e.button,
+      });
+      return;
+    }
+    if (zone === 'minimize') {
+      onHwaIoEvent?.(hwa.id, { type: 'minimize', fbX: Math.round(x), fbY: Math.round(y), button: e.button });
+      return;
+    }
+
+    emitOrFallbackFocus(hwa);
+
+    if (zone === 'resize_br' && onHwaIoEvent) {
+      dragRef.current = {
+        id: hwa.id,
+        kind: 'resize',
+        offsetX: 0,
+        offsetY: 0,
+        startX: x,
+        startY: y,
+        origW: hwa.w,
+        origH: hwa.h,
+        origX: hwa.x,
+        origY: hwa.y,
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    if (zone === 'title_bar') {
+      if (hwa.io.maximized) return;
+      dragRef.current = {
+        id: hwa.id,
+        kind: 'move',
+        offsetX: x - hwa.x,
+        offsetY: y - hwa.y,
+        startX: x,
+        startY: y,
+        origW: hwa.w,
+        origH: hwa.h,
+        origX: hwa.x,
+        origY: hwa.y,
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    // Body pointer_down + click dispatched directly to target HWA
+    dragRef.current = {
+      id: hwa.id,
+      kind: 'body',
+      offsetX: 0,
+      offsetY: 0,
+      startX: x,
+      startY: y,
+      origW: hwa.w,
+      origH: hwa.h,
+      origX: hwa.x,
+      origY: hwa.y,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    onHwaIoEvent?.(hwa.id, {
+      type: 'pointer_down',
+      fbX: Math.round(x),
+      fbY: Math.round(y),
+      localX,
+      localY,
+      button: e.button,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+    });
+    onHwaIoEvent?.(hwa.id, {
+      type: 'click',
+      fbX: Math.round(x),
+      fbY: Math.round(y),
+      localX,
+      localY,
+      button: e.button,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+    });
+  };
+
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragRef.current || !onMoveHwa) return;
-    const { x, y } = toCanvasCoords(e);
-    onMoveHwa(dragRef.current.id, x - dragRef.current.offsetX, y - dragRef.current.offsetY);
+    const { x, y } = toCanvasCoords(e.clientX, e.clientY, e.currentTarget);
+    const drag = dragRef.current;
+
+    if (drag) {
+      if (drag.kind === 'move') {
+        const nx = x - drag.offsetX;
+        const ny = y - drag.offsetY;
+        if (onMoveHwa) {
+          onMoveHwa(drag.id, nx, ny);
+        } else {
+          onHwaIoEvent?.(drag.id, {
+            type: 'move',
+            rect: { x: Math.round(nx), y: Math.round(ny), w: drag.origW, h: drag.origH },
+          });
+        }
+        return;
+      }
+      if (drag.kind === 'resize') {
+        const nw = drag.origW + (x - drag.startX);
+        const nh = drag.origH + (y - drag.startY);
+        onHwaIoEvent?.(drag.id, {
+          type: 'resize',
+          rect: { x: drag.origX, y: drag.origY, w: Math.round(nw), h: Math.round(nh) },
+        });
+        return;
+      }
+      if (drag.kind === 'body') {
+        const target = hwasRef.current.find((item) => item.id === drag.id);
+        if (target && onHwaIoEvent) {
+          const hit = hitTestHwaWindowAction(target, x, y);
+          onHwaIoEvent(drag.id, {
+            type: 'pointer_move',
+            fbX: Math.round(x),
+            fbY: Math.round(y),
+            localX: hit.localX,
+            localY: hit.localY,
+            button: e.buttons,
+          });
+        }
+        return;
+      }
+    }
+
+    if (modeRef.current === 'wave_only') {
+      setHoverCursor('default');
+      return;
+    }
+    const hit = findTopHit(x, y);
+    if (!hit) {
+      setHoverCursor('default');
+      return;
+    }
+    if (hit.zone === 'close' || hit.zone === 'maximize' || hit.zone === 'minimize') {
+      setHoverCursor('pointer');
+    } else if (hit.zone === 'title_bar') {
+      setHoverCursor(hit.hwa.io.maximized ? 'default' : 'grab');
+    } else if (hit.zone === 'resize_br') {
+      setHoverCursor('nwse-resize');
+    } else if (hit.hwa.archetype === 'paint') {
+      setHoverCursor('crosshair');
+    } else if (hit.hwa.archetype === 'text_editor' || hit.hwa.archetype === 'html_markup') {
+      setHoverCursor('text');
+    } else {
+      setHoverCursor('pointer');
+    }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current;
     dragRef.current = null;
+    if (!drag || !onHwaIoEvent) return;
+
+    const { x, y } = toCanvasCoords(e.clientX, e.clientY, e.currentTarget);
+    const target = hwasRef.current.find((item) => item.id === drag.id);
+    if (!target) return;
+
+    if (drag.kind === 'move') {
+      onHwaIoEvent(drag.id, {
+        type: 'move',
+        rect: { x: target.x, y: target.y, w: target.w, h: target.h },
+      });
+    } else if (drag.kind === 'resize') {
+      onHwaIoEvent(drag.id, {
+        type: 'resize',
+        rect: { x: target.x, y: target.y, w: target.w, h: target.h },
+      });
+    } else {
+      const hit = hitTestHwaWindowAction(target, x, y);
+      onHwaIoEvent(drag.id, {
+        type: 'pointer_up',
+        fbX: Math.round(x),
+        fbY: Math.round(y),
+        localX: hit.localX,
+        localY: hit.localY,
+        button: e.button,
+      });
+    }
   };
 
-  const interactive = compositorMode !== 'wave_only' && Boolean(onSelectHwa || onMoveHwa);
+  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (modeRef.current === 'wave_only' || !onHwaIoEvent) return;
+    const { x, y } = toCanvasCoords(e.clientX, e.clientY, e.currentTarget);
+    const hit = findTopHit(x, y);
+    if (!hit) return;
+    if (hit.zone === 'title_bar') {
+      onHwaIoEvent(hit.hwa.id, {
+        type: hit.hwa.io.maximized ? 'restore' : 'maximize',
+        fbX: Math.round(x),
+        fbY: Math.round(y),
+      });
+    } else if (hit.zone === 'body') {
+      onHwaIoEvent(hit.hwa.id, {
+        type: 'dblclick',
+        fbX: Math.round(x),
+        fbY: Math.round(y),
+        localX: hit.localX,
+        localY: hit.localY,
+        button: e.button,
+      });
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (modeRef.current === 'wave_only' || !onHwaIoEvent) return;
+    const { x, y } = toCanvasCoords(e.clientX, e.clientY, e.currentTarget);
+    const hit = findTopHit(x, y);
+    if (!hit) return;
+    e.preventDefault();
+    onHwaIoEvent(hit.hwa.id, {
+      type: 'wheel',
+      fbX: Math.round(x),
+      fbY: Math.round(y),
+      localX: hit.localX,
+      localY: hit.localY,
+      deltaY: e.deltaY,
+    });
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (modeRef.current === 'wave_only') return;
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      onCycleFocus?.(e.shiftKey);
+      return;
+    }
+    const targetId = activeIdRef.current;
+    if (!targetId || !onHwaIoEvent) return;
+
+    if (e.key === 'Escape') {
+      onHwaIoEvent(targetId, { type: 'blur', key: e.key, code: e.code });
+      e.currentTarget.blur();
+      return;
+    }
+    if (
+      e.key === ' ' ||
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown' ||
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
+    onHwaIoEvent(targetId, {
+      type: 'key_down',
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+    });
+  };
+
+  const handleKeyUp = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (modeRef.current === 'wave_only' || !onHwaIoEvent) return;
+    const targetId = activeIdRef.current;
+    if (!targetId) return;
+    onHwaIoEvent(targetId, {
+      type: 'key_up',
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+    });
+  };
+
+  const handleFocus = () => {
+    if (activeIdRef.current && onHwaIoEvent) {
+      onHwaIoEvent(activeIdRef.current, { type: 'focus' });
+    }
+  };
+
+  const handleBlur = () => {
+    if (activeIdRef.current && onHwaIoEvent) {
+      onHwaIoEvent(activeIdRef.current, { type: 'blur' });
+    }
+  };
+
   const sizeClass = fillViewport
     ? 'w-full h-full block'
     : fullSize
@@ -325,14 +636,20 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
     <canvas
       ref={canvasRef}
       data-testid="fb0-canvas"
+      tabIndex={0}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      aria-label={`/dev/fb0 ${w}x${h} 8x8 multimodal phosphor scratchpad and HWA compositor`}
-      className={`block bg-[#060810] select-none touch-none ${
-        interactive ? 'cursor-grab active:cursor-grabbing' : ''
-      } ${sizeClass} ${className}`}
+      onDoubleClick={handleDoubleClick}
+      onWheel={handleWheel}
+      onKeyDown={handleKeyDown}
+      onKeyUp={handleKeyUp}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      style={{ cursor: hoverCursor }}
+      aria-label={`/dev/fb0 ${w}x${h} 8x8 multimodal phosphor scratchpad and interactive HWA window compositor`}
+      className={`block bg-[#060810] select-none touch-none focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${sizeClass} ${className}`}
     />
   );
 };

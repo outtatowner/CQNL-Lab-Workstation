@@ -108,7 +108,108 @@ describe('minGgufSet, 4dOS specialist profiles & console HWA', () => {
       ggufStatus: status,
     });
     assert.equal(res.speaker, 'engineer');
+    assert.ok(res.pipelineSteps && res.pipelineSteps.length === 3);
+    assert.deepEqual(
+      res.pipelineSteps.map((s) => s.speaker),
+      ['diplomat', 'researcher', 'professor']
+    );
     assert.ok(res.emittedCode && res.emittedCode.includes('0x00007000'));
+    assert.ok(res.emittedCode && res.emittedCode.includes('min_depth = 3'));
     assert.ok(res.reply.includes('SwRast/Ray4 linked'));
+
+    const d3 = processFb0ConsoleInput('/depth3', 'auto', res.nextForge, 4, { ggufStatus: status });
+    assert.equal(d3.speaker, 'professor');
+    assert.ok(d3.reply.includes('min_depth=3'));
+    assert.ok(d3.reply.includes('valid=YES'));
+
+    const q = processFb0ConsoleInput('HWA <>', 'auto', res.nextForge, 5, { ggufStatus: status });
+    assert.equal(q.speaker, 'engineer');
+    assert.ok(q.reply.includes('Answer set for HWA <>'));
+    assert.ok(q.reply.includes('0x1F OK'));
+    assert.equal(q.codeLang, 'lisp');
+    assert.ok(q.emittedCode && q.emittedCode.includes('answer-set'));
+
+    const lispEmit = processFb0ConsoleInput('/emit lisp', 'auto', res.nextForge, 6, { ggufStatus: status });
+    assert.equal(lispEmit.codeLang, 'lisp');
+    assert.ok(lispEmit.emittedFilename && lispEmit.emittedFilename.endsWith('.lisp'));
+
+    const asmEmit = processFb0ConsoleInput('/emit asm', 'auto', res.nextForge, 7, { ggufStatus: status });
+    assert.equal(asmEmit.codeLang, 'asm');
+    assert.ok(asmEmit.emittedFilename && asmEmit.emittedFilename.endsWith('.asm'));
+  });
+
+  it('remembers multi-turn logical && definable qualia specs and routes typo handoff to Engineer', () => {
+    const dh = createDualHolonState();
+    const status = populateGgufProfile(dh, 'sweet_spot');
+    const forge = createInitialHwaForgeState();
+    const bounds = { w: 1440, h: 844 };
+
+    const t1 = processFb0ConsoleInput("let's play a simple game of tic-tac-toe", 'auto', forge, 0, {
+      bounds,
+      ggufStatus: status,
+      specHistory: [],
+    });
+    assert.equal(t1.speaker, 'diplomat');
+    assert.ok(t1.reply.includes('logical[tic_tac_toe]'));
+    assert.equal(t1.nextSpecHistory?.length, 1);
+
+    const t2 = processFb0ConsoleInput('fun interface', 'auto', t1.nextForge, t1.nextTurnCount, {
+      bounds,
+      ggufStatus: status,
+      specHistory: t1.nextSpecHistory,
+    });
+    assert.equal(t2.speaker, 'diplomat');
+    assert.ok(t2.reply.includes('fun'));
+    assert.ok(t2.reply.toLowerCase().includes('#f472b6'));
+    assert.equal(t2.nextSpecHistory?.length, 2);
+
+    const specCheck = processFb0ConsoleInput('/spec', 'auto', t2.nextForge, t2.nextTurnCount, {
+      bounds,
+      ggufStatus: status,
+      specHistory: t2.nextSpecHistory,
+    });
+    assert.equal(specCheck.speaker, 'diplomat');
+    assert.ok(specCheck.reply.includes('logical[tic_tac_toe]'));
+    assert.ok(specCheck.reply.includes('fun'));
+
+    // Exact typo from user session: "ask the engineert"
+    const t3 = processFb0ConsoleInput('ask the engineert', 'auto', t2.nextForge, specCheck.nextTurnCount, {
+      bounds,
+      ggufStatus: status,
+      specHistory: t2.nextSpecHistory,
+    });
+    assert.equal(t3.speaker, 'engineer');
+    assert.ok(t3.spawnedHwaSymbol?.includes('TIC_TAC_TOE'));
+    assert.equal(t3.nextSpecHistory?.length, 0);
+    const built = t3.nextForge.hwas.find((h) => h.symbolName === t3.spawnedHwaSymbol)!;
+    assert.equal(built.archetype, 'tic_tac_toe');
+    assert.ok(built.humanLanguage?.qualia.some((q) => q.id === 'fun'));
+
+    // Verify "Make hwa" also compiles accumulated spec instead of generic [custom]
+    const t4 = processFb0ConsoleInput('Make hwa', 'auto', t2.nextForge, t2.nextTurnCount, {
+      bounds,
+      ggufStatus: status,
+      specHistory: t2.nextSpecHistory,
+    });
+    assert.equal(t4.speaker, 'engineer');
+    assert.ok(t4.spawnedHwaSymbol?.includes('TIC_TAC_TOE'));
+    assert.equal(t4.nextSpecHistory?.length, 0);
+
+    // Every step (Diplomat, Researcher, Professor) must expose viewable JSON artifacts + linked handoff hashes
+    assert.equal(t4.pipelineSteps?.length, 3);
+    const [sDip, sRes, sProf] = t4.pipelineSteps!;
+    assert.equal(sDip.codeLang, 'json');
+    assert.equal(sDip.emittedFilename, 'step1_diplomat_brief.json');
+    assert.ok(sDip.emittedCode && sDip.emittedCode.includes('board(3x3)'));
+    assert.equal(sRes.emittedFilename, 'step2_researcher_dossier.json');
+    assert.equal(sRes.stepHandoffIn, sDip.stepHandoffOut);
+    assert.equal(sProf.emittedFilename, 'step3_professor_rubric.json');
+    assert.equal(sProf.stepHandoffIn, sRes.stepHandoffOut);
+    assert.equal(t4.stepHandoffIn, sProf.stepHandoffOut);
+    assert.equal(t4.chainVerified, true);
+    assert.equal(sDip.chainVerified, true);
+    assert.equal(sRes.chainVerified, true);
+    assert.equal(sProf.chainVerified, true);
+    assert.ok(t4.reply.includes('CHAIN OK'));
   });
 });

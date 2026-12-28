@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { BookOpen } from 'lucide-react';
 import { classifyTensorOrgan } from '../engine/stormRedux';
+import { DocumentCompanionPanel } from './DocumentCompanionPanel';
 
 const SAMPLE_TENSORS = [
   'blk.3.ffn_gate.weight',
@@ -13,17 +15,35 @@ const SAMPLE_TENSORS = [
 
 export const ArchitectureView: React.FC = () => {
   const [tensorName, setTensorName] = useState('blk.3.ffn_gate.weight');
+  const [showDocs, setShowDocs] = useState(true);
   const classified = classifyTensorOrgan(tensorName, 1);
 
   return (
     <div className="space-y-6">
       <section className="bg-[#0d111a] border border-slate-800 rounded-md p-6">
-        <h2 className="text-lg font-semibold text-slate-100">
-          CQNL / EBBE Architecture Invariants (v11.11 Dual-Holon)
-        </h2>
-        <p className="text-sm text-slate-400 mt-1.5 max-w-3xl leading-relaxed">
-          Reference specification extracted from <code className="font-mono text-cyan-300">ARCHITECTURE_INVARIANTS.md</code> inside your uploaded <code className="font-mono text-slate-300">workstation.txt</code> archive. All algebra operates in bounded fixed-point Q8.8 and Q16.16 registers.
-        </p>
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">
+              CQNL / EBBE Architecture Invariants (v11.11 Dual-Holon)
+            </h2>
+            <p className="text-sm text-slate-400 mt-1.5 max-w-3xl leading-relaxed">
+              Reference specification extracted from <code className="font-mono text-cyan-300">ARCHITECTURE_INVARIANTS.md</code> inside your uploaded <code className="font-mono text-slate-300">workstation.txt</code> archive. All algebra operates in bounded fixed-point Q8.8 and Q16.16 registers.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-pressed={showDocs}
+            onClick={() => setShowDocs((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              showDocs
+                ? 'bg-cyan-500/15 border-cyan-500/60 text-cyan-200'
+                : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{showDocs ? 'Hide Docs' : 'Document Companion'}</span>
+          </button>
+        </div>
 
         <div className="overflow-x-auto mt-5">
           <table className="w-full text-left border-collapse text-xs">
@@ -157,6 +177,10 @@ export const ArchitectureView: React.FC = () => {
           </p>
         </section>
       </div>
+
+      {showDocs && (
+        <DocumentCompanionPanel context="architecture" initialCategory="all" />
+      )}
     </div>
   );
 };
