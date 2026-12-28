@@ -436,6 +436,8 @@ export interface ProcessConsoleResult {
   requestedNcpGraphics?: boolean;
   requestedSpeechText?: string;
   requestedSpeechMuted?: boolean;
+  requestedResearchPrompt?: string;
+  requestedResearchUtterances?: string[];
   codeLang?: HwaCodeLang | 'json';
   emittedCode?: string;
   emittedFilename?: string;
@@ -767,8 +769,22 @@ export function processFb0ConsoleInput(
     return {
       speaker: 'system',
       reply:
-        'Commands: /be (focus/spawn Be <> 4D Triad Face), /speak <text> (native ebbe_voice synthesis + face morphism), /mute | /unmute (captions stay synced), /gfx [on|off], /spec [clear], /amalgam <spec>, /resolve, /depth3, HWA <>, /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
+        'Commands: /be (focus/spawn Be <> 4D Triad Face), /speak <text> (native ebbe_voice synthesis + face morphism), /mute | /unmute (captions stay synced), /gfx [on|off], /research <prompt> (formal HWA spec + external () base definitions), /spec [clear], /amalgam <spec>, /resolve, /depth3, HWA <>, /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
       nextForge: forge,
+      nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/research' || lower.startsWith('/research ')) {
+    const targetPrompt = input.replace(/^\/research\s*/i, '').trim() ||
+      (specHistory.length > 0 ? specHistory.join(' · ') : 'amalgam graphing calculator + 6NF grid');
+    return {
+      speaker: 'researcher',
+      reply: `Researching external base () definitions for formal HWA spec: "${targetPrompt}"…`,
+      nextForge: notifyConsoleHwa(forge, 'query', `research ${targetPrompt.slice(0, 20)}`),
+      requestedResearchPrompt: targetPrompt,
+      requestedResearchUtterances: [targetPrompt],
       nextSpecHistory: specHistory,
       nextTurnCount,
     };
@@ -1227,7 +1243,7 @@ export function processFb0ConsoleInput(
     },
     {
       speaker: 'researcher',
-      text: `Step 2 (Research · ${res.recommendedStructure}): Data [${res.dataStructures.join('; ')}] · Algorithms [${res.algorithms.join('; ')}] · I/O [${res.ioChannels.slice(0, 5).join(', ')}] · qualia [${res.qualiaBindings.map((q) => q.id).join(', ')}]. Handing dossier to Professor.`,
+      text: `Step 2 (Formal Spec · ${res.recommendedStructure}): ${res.formalSpec.baseNilDefinitions.length} base () def(s) [${res.formalSpec.conceptTerms.join(', ')}] · congruence ${Math.round(res.formalSpec.congruenceScore01 * 100)}% (${res.formalSpec.congruentWholeVerified ? 'WHOLE OK' : 'PARTIAL'}) · Data [${res.dataStructures.join('; ')}] · I/O [${res.ioChannels.slice(0, 5).join(', ')}]. Running external search to verify base () atoms…`,
       codeLang: 'json',
       emittedFilename: 'step2_researcher_dossier.json',
       emittedCode: serializeResearcherArtifact(dip, res),
@@ -1261,6 +1277,8 @@ export function processFb0ConsoleInput(
     stepHandoffOut: fmt64(eng.handoff64),
     chainVerified,
     spawnedHwaSymbol: spawned.symbolName,
+    requestedResearchPrompt: spawnPrompt,
+    requestedResearchUtterances: utterancesForBuild,
     pipelineSteps,
     nextSpecHistory: [],
     nextTurnCount,

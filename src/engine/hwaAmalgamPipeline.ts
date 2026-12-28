@@ -46,6 +46,14 @@ import {
   HwaHumanLanguageSpec,
   parseHumanLanguageSpec,
 } from './humanLanguageSpec';
+import {
+  BaseNilDefinition,
+  ExternalSearchOptions,
+  buildBaseNilDefinitionsSync,
+  computeNilResolutionCongruence,
+  extractPromptBaseTerms,
+  fetchExternalBaseDefinitions,
+} from './externalBaseDefinitions';
 
 const TAG_PIPE_DIP = 0x4449504c; // 'DIPL'
 const TAG_PIPE_RES = 0x52455343; // 'RESC'
@@ -75,6 +83,26 @@ export interface ResearcherQualiaBinding {
   copyTone: string;
 }
 
+export interface FormalHwaSpec {
+  specVersion: '1.0';
+  specId: string;
+  humanPrompt: string;
+  equation: 'HWA := (. HWA HWA[]) | (. ASM (. LISP ())) as ()';
+  formalDefinitionSexp: string;
+  conceptTerms: string[];
+  baseNilDefinitions: BaseNilDefinition[];
+  recursiveExpansion: string;
+  resolvedWholeSummary: string;
+  congruenceScore01: number;
+  congruentWholeVerified: boolean;
+  coveredPromptTerms: string[];
+  uncoveredPromptTerms: string[];
+  baseDefDigest64: string;
+  externalSourceCount: number;
+  fallbackCount: number;
+  specSeal64: string;
+}
+
 export interface ResearcherDossier {
   domainSummary: string;
   facetsAnalyzed: HwaArchetype[];
@@ -87,6 +115,7 @@ export interface ResearcherDossier {
   ioChannels: string[];
   boundaryNotes: string[];
   provenanceNote: string;
+  formalSpec: FormalHwaSpec;
   inHandoff64: bigint;
   handoff64: bigint;
 }
@@ -134,6 +163,11 @@ export interface AmalgamClosureReport {
   queryBaseCaseReached: boolean;
   queryEnergySumQ16: number;
   pipelineDigest64: bigint;
+  congruenceScore01: number;
+  congruentWholeVerified: boolean;
+  resolvedWholeSummary: string;
+  externalDefinitionsCount: number;
+  baseDefDigest64: string;
   allPassed: boolean;
 }
 
@@ -312,6 +346,34 @@ export function serializeResearcherArtifact(
       ioChannels: dossier.ioChannels,
       boundaryNotes: dossier.boundaryNotes,
       provenanceNote: dossier.provenanceNote,
+      formalSpec: {
+        specVersion: dossier.formalSpec.specVersion,
+        specId: dossier.formalSpec.specId,
+        humanPrompt: dossier.formalSpec.humanPrompt,
+        equation: dossier.formalSpec.equation,
+        formalDefinitionSexp: dossier.formalSpec.formalDefinitionSexp,
+        conceptTerms: dossier.formalSpec.conceptTerms,
+        recursiveExpansion: dossier.formalSpec.recursiveExpansion,
+        resolvedWholeSummary: dossier.formalSpec.resolvedWholeSummary,
+        congruenceScore01: dossier.formalSpec.congruenceScore01,
+        congruentWholeVerified: dossier.formalSpec.congruentWholeVerified,
+        coveredPromptTerms: dossier.formalSpec.coveredPromptTerms,
+        uncoveredPromptTerms: dossier.formalSpec.uncoveredPromptTerms,
+        baseDefDigest64: dossier.formalSpec.baseDefDigest64,
+        externalSourceCount: dossier.formalSpec.externalSourceCount,
+        fallbackCount: dossier.formalSpec.fallbackCount,
+        specSeal64: dossier.formalSpec.specSeal64,
+        baseNilDefinitions: dossier.formalSpec.baseNilDefinitions.map((d) => ({
+          term: d.term,
+          normalizedTerm: d.normalizedTerm,
+          nilAtom: d.nilAtom,
+          definition: d.definition,
+          source: d.source,
+          ...(d.sourceUrl ? { sourceUrl: d.sourceUrl } : {}),
+          role: d.role,
+          digest64: d.digest64,
+        })),
+      },
       outHandoffHex64: formatHex64(dossier.handoff64),
     },
     null,
@@ -410,8 +472,86 @@ export function runDiplomatStep(
   };
 }
 
-/** Step 2: Researcher synthesizes domain patterns, structures, I/O channels & bounds */
-export function runResearcherStep(brief: DiplomatSpecBrief): ResearcherDossier {
+function buildFormalHwaSpec(
+  brief: DiplomatSpecBrief,
+  recommendedStructure: HwaStructureKind,
+  ioChannels: readonly string[],
+  baseNilDefinitions: readonly BaseNilDefinition[]
+): FormalHwaSpec {
+  const conceptTerms = baseNilDefinitions.map((d) => d.term);
+  const recursiveExpansion = brief.facets
+    .map((f) => `(. ASM (. LISP ${f}))`)
+    .reduceRight((acc, cur) => `(. ${cur} ${acc})`, '()');
+
+  const nilBindingsSexp = baseNilDefinitions
+    .map((d) => `  (${d.nilAtom} :role ${d.role} :source ${d.source} :digest ${d.digest64})`)
+    .join('\n');
+
+  const formalDefinitionSexp = [
+    `(defhwa-spec ${brief.specId}`,
+    `  :prompt ${JSON.stringify(brief.rawSpec)}`,
+    `  :structure ${recommendedStructure}`,
+    `  :min-depth ${HWA_MIN_DEPTH}`,
+    `  :io (${ioChannels.join(' ')})`,
+    `  :qualia (${brief.humanLanguage.qualia.map((q) => q.id).join(' ')})`,
+    `  :expansion ${recursiveExpansion}`,
+    `  :base-nil-definitions (`,
+    nilBindingsSexp,
+    `  ))`,
+  ].join('\n');
+
+  const congruence = computeNilResolutionCongruence(
+    brief.rawSpec,
+    baseNilDefinitions,
+    recursiveExpansion,
+    true
+  );
+  const externalSourceCount = baseNilDefinitions.filter((d) => d.source !== 'canonical_fallback').length;
+  const fallbackCount = baseNilDefinitions.length - externalSourceCount;
+  const specSeal64 = formatHex64(
+    fnv1a64Str(
+      `${brief.specId}|${recommendedStructure}|${recursiveExpansion}|${congruence.baseDefDigest64}|${brief.humanLanguage.humanLangHex64}`,
+      BigInt(TAG_PIPE_RES)
+    )
+  );
+
+  return {
+    specVersion: '1.0',
+    specId: brief.specId,
+    humanPrompt: brief.rawSpec,
+    equation: 'HWA := (. HWA HWA[]) | (. ASM (. LISP ())) as ()',
+    formalDefinitionSexp,
+    conceptTerms,
+    baseNilDefinitions: [...baseNilDefinitions],
+    recursiveExpansion,
+    resolvedWholeSummary: congruence.resolvedWholeSummary,
+    congruenceScore01: congruence.congruenceScore01,
+    congruentWholeVerified: congruence.congruentWholeVerified,
+    coveredPromptTerms: congruence.coveredPromptTerms,
+    uncoveredPromptTerms: congruence.uncoveredPromptTerms,
+    baseDefDigest64: congruence.baseDefDigest64,
+    externalSourceCount,
+    fallbackCount,
+    specSeal64,
+  };
+}
+
+function getBriefSearchTerms(brief: DiplomatSpecBrief) {
+  return extractPromptBaseTerms(
+    brief.rawSpec,
+    brief.humanLanguage.logical.subject,
+    brief.humanLanguage.logical.predicates,
+    brief.humanLanguage.qualia.map((q) => q.id),
+    brief.facets,
+    4
+  );
+}
+
+/** Step 2: Researcher synthesizes domain patterns, formal HWA spec, () base definitions & bounds */
+export function runResearcherStep(
+  brief: DiplomatSpecBrief,
+  baseDefinitions?: readonly BaseNilDefinition[]
+): ResearcherDossier {
   const facetDataMap: Record<HwaArchetype, { ds: string; alg: string; io: string }> = {
     console_io: { ds: 'Ring transcript log', alg: 'Persona intent router', io: 'input/key_down/focus' },
     be_entity: { ds: '4D hypervolume + Triad SDF + 64-bin wave', alg: 'Standing-Wave Converse → 2.5D+t projection (NCP)', io: 'pointer_move/wheel/key_down/query/pipeline_emit' },
@@ -455,10 +595,17 @@ export function runResearcherStep(brief: DiplomatSpecBrief): ResearcherDossier {
     copyTone: q.copyTone,
   }));
 
+  const resolvedBaseDefs =
+    baseDefinitions && baseDefinitions.length > 0
+      ? [...baseDefinitions]
+      : buildBaseNilDefinitionsSync(getBriefSearchTerms(brief));
+
+  const formalSpec = buildFormalHwaSpec(brief, recommendedStructure, ioChannels, resolvedBaseDefs);
+
   const handoff64 = cons64(
     brief.handoff64,
     fnv1a64Str(
-      `${recommendedStructure}|${dataStructures.join(';')}|${algorithms.join(';')}|${brief.humanLanguage.humanLangHex64}|${logicalPredicates.join(',')}`
+      `${recommendedStructure}|${dataStructures.join(';')}|${algorithms.join(';')}|${brief.humanLanguage.humanLangHex64}|${logicalPredicates.join(',')}|${formalSpec.specSeal64}`
     ),
     TAG_PIPE_RES
   );
@@ -474,10 +621,21 @@ export function runResearcherStep(brief: DiplomatSpecBrief): ResearcherDossier {
     algorithms,
     ioChannels,
     boundaryNotes,
-    provenanceNote,
+    provenanceNote: `${provenanceNote} Base () definitions: ${formalSpec.externalSourceCount} external, ${formalSpec.fallbackCount} canonical fallback.`,
+    formalSpec,
     inHandoff64: brief.handoff64,
     handoff64,
   };
+}
+
+/** Async Step 2: Researcher performs external search to ground () base definitions inside formal HWA spec */
+export async function runResearcherStepAsync(
+  brief: DiplomatSpecBrief,
+  searchOptions: ExternalSearchOptions = {}
+): Promise<ResearcherDossier> {
+  const terms = getBriefSearchTerms(brief);
+  const baseDefs = await fetchExternalBaseDefinitions(terms, searchOptions);
+  return runResearcherStep(brief, baseDefs);
 }
 
 /** Step 3: Professor formalizes the min_depth = 3 architecture rubric & validates L1/L2/L3 links */
@@ -636,9 +794,9 @@ export function runEngineerBuildStep(
     {
       step: 2,
       role: 'researcher',
-      title: 'Domain Dossier',
-      summary: `${dossier.recommendedStructure} · ${dossier.dataStructures.join(' + ')} · qualia [${qualiaIds}] → ${primaryQualium?.tactileFeedback ?? 'steady_pulse'}`,
-      artifactTag: `${dossier.facetsAnalyzed.length} facet(s)`,
+      title: 'Formal Spec & Base ()',
+      summary: `${dossier.recommendedStructure} · ${dossier.formalSpec.baseNilDefinitions.length} base () def(s) (${dossier.formalSpec.externalSourceCount} ext/${dossier.formalSpec.fallbackCount} local) · congruence ${Math.round(dossier.formalSpec.congruenceScore01 * 100)}% · ${dossier.dataStructures.join(' + ')}`,
+      artifactTag: `${dossier.facetsAnalyzed.length} facet(s) · ()=${dossier.formalSpec.baseNilDefinitions.length}`,
       inHandoffHex64: formatHex64(dossier.inHandoff64),
       handoffHex64: formatHex64(dossier.handoff64),
       chainVerified: dipToResOk,
@@ -685,7 +843,7 @@ export function runEngineerBuildStep(
         step: 5,
         role: 'amalgam',
         title: 'Amalgam Closure',
-        summary: `Closed HWA := (. HWA HWA[]) · each HWA resolves (. ASM (. LISP ())) as () · (${brief.humanLanguage.summary}) with strict min_depth = 3`,
+        summary: `Closed HWA := (. HWA HWA[]) → () · congruence ${Math.round(dossier.formalSpec.congruenceScore01 * 100)}% (${dossier.formalSpec.congruentWholeVerified ? 'WHOLE OK' : 'PARTIAL'}) · ${dossier.formalSpec.baseNilDefinitions.length} base () def(s) (${dossier.formalSpec.externalSourceCount} external) · min_depth = 3`,
         artifactTag: '0x1F · as () + D3',
         inHandoffHex64: formatHex64(engHandoff64),
         handoffHex64: formatHex64(pipelineDigest64),
@@ -724,6 +882,13 @@ export function runEngineerBuildStep(
   const resolvesToNil = hwa.algebra.resolvesToNil && queryRes.equationChecks.resolvesToNil;
   const additiveDepth = hwa.additiveStack?.depth ?? 0;
 
+  const finalCongruence = computeNilResolutionCongruence(
+    brief.rawSpec,
+    dossier.formalSpec.baseNilDefinitions,
+    dossier.formalSpec.recursiveExpansion,
+    resolvesToNil
+  );
+
   const closure: AmalgamClosureReport = {
     depth3Valid: depth3Val.valid,
     algebraVerified: hwa.algebra.verified && hwa.algebra.stageMask === STAGE_HWA_ALL,
@@ -732,12 +897,18 @@ export function runEngineerBuildStep(
     queryBaseCaseReached: queryRes.baseCaseReached && queryRes.equationChecks.recursiveAddIdentity,
     queryEnergySumQ16: queryRes.reduction.energySumQ16,
     pipelineDigest64,
+    congruenceScore01: finalCongruence.congruenceScore01,
+    congruentWholeVerified: finalCongruence.congruentWholeVerified,
+    resolvedWholeSummary: finalCongruence.resolvedWholeSummary,
+    externalDefinitionsCount: dossier.formalSpec.externalSourceCount,
+    baseDefDigest64: finalCongruence.baseDefDigest64,
     allPassed:
       chainVerified &&
       depth3Val.valid &&
       hwa.algebra.verified &&
       resolvesToNil &&
-      queryRes.baseCaseReached,
+      queryRes.baseCaseReached &&
+      finalCongruence.congruentWholeVerified,
   };
 
   const artifact: EngineerBuildArtifact = {
@@ -823,9 +994,9 @@ export function advanceAmalgamPipelineStep(
           {
             step: 2,
             role: 'researcher',
-            title: 'Domain Dossier',
-            summary: `${researcher.recommendedStructure} · ${researcher.dataStructures.join(' + ')} · qualia [${researcher.qualiaBindings.map((q) => q.id).join(', ')}]`,
-            artifactTag: `${researcher.facetsAnalyzed.length} facet(s)`,
+            title: 'Formal Spec & Base ()',
+            summary: `${researcher.recommendedStructure} · ${researcher.formalSpec.baseNilDefinitions.length} base () def(s) (${researcher.formalSpec.externalSourceCount} ext/${researcher.formalSpec.fallbackCount} local) · congruence ${Math.round(researcher.formalSpec.congruenceScore01 * 100)}%`,
+            artifactTag: `${researcher.facetsAnalyzed.length} facet(s) · ()=${researcher.formalSpec.baseNilDefinitions.length}`,
             inHandoffHex64: formatHex64(researcher.inHandoff64),
             handoffHex64: formatHex64(researcher.handoff64),
             chainVerified: dipToResOk,
@@ -887,15 +1058,84 @@ export function advanceAmalgamPipelineStep(
   return { session, nextForge: forge };
 }
 
+/** Async step advancer: uses external search during the Diplomat → Researcher transition */
+export async function advanceAmalgamPipelineStepAsync(
+  session: AmalgamPipelineSession,
+  forge: Fb0HwaForgeState,
+  bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS,
+  searchOptions: ExternalSearchOptions = {}
+): Promise<{ session: AmalgamPipelineSession; nextForge: Fb0HwaForgeState }> {
+  if (session.stage === 'diplomat' && session.diplomat) {
+    const researcher = await runResearcherStepAsync(session.diplomat, searchOptions);
+    const dipToResOk = researcher.inHandoff64 === session.diplomat.handoff64;
+    return {
+      session: {
+        ...session,
+        stage: 'researcher',
+        researcher,
+        steps: [
+          ...session.steps,
+          {
+            step: 2,
+            role: 'researcher',
+            title: 'Formal Spec & Base ()',
+            summary: `${researcher.recommendedStructure} · ${researcher.formalSpec.baseNilDefinitions.length} base () def(s) (${researcher.formalSpec.externalSourceCount} ext/${researcher.formalSpec.fallbackCount} local) · congruence ${Math.round(researcher.formalSpec.congruenceScore01 * 100)}%`,
+            artifactTag: `${researcher.facetsAnalyzed.length} facet(s) · ()=${researcher.formalSpec.baseNilDefinitions.length}`,
+            inHandoffHex64: formatHex64(researcher.inHandoff64),
+            handoffHex64: formatHex64(researcher.handoff64),
+            chainVerified: dipToResOk,
+            artifactFilename: 'step2_researcher_dossier.json',
+            artifactCode: serializeResearcherArtifact(session.diplomat, researcher),
+            passed: dipToResOk,
+          },
+        ],
+      },
+      nextForge: forge,
+    };
+  }
+  return advanceAmalgamPipelineStep(session, forge, bounds);
+}
+
 /** Runs all 5 steps deterministically from user spec to mounted Amalgam HWA */
 export function runHwaAmalgamPipeline(
   forge: Fb0HwaForgeState,
   rawSpec: string,
   bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS,
-  utterances?: readonly string[]
+  utterances?: readonly string[],
+  baseDefinitions?: readonly BaseNilDefinition[]
 ): { session: AmalgamPipelineSession; nextForge: Fb0HwaForgeState; hwa: HwaInstance } {
   const diplomat = runDiplomatStep(rawSpec, utterances);
-  const researcher = runResearcherStep(diplomat);
+  const researcher = runResearcherStep(diplomat, baseDefinitions);
+  const professor = runProfessorStep(diplomat, researcher);
+  const built = runEngineerBuildStep(forge, diplomat, researcher, professor, bounds);
+
+  const session: AmalgamPipelineSession = {
+    spec: rawSpec.trim(),
+    stage: 'complete',
+    diplomat,
+    researcher,
+    professor,
+    engineer: built.artifact,
+    closure: built.closure,
+    steps: built.trace.steps,
+    spawnedHwaId: built.hwa.id,
+    spawnedSymbolName: built.hwa.symbolName,
+    error: null,
+  };
+
+  return { session, nextForge: built.nextForge, hwa: built.hwa };
+}
+
+/** Async full 5-step pipeline performing real external searches for () base definitions in Step 2 */
+export async function runHwaAmalgamPipelineAsync(
+  forge: Fb0HwaForgeState,
+  rawSpec: string,
+  bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS,
+  utterances?: readonly string[],
+  searchOptions: ExternalSearchOptions = {}
+): Promise<{ session: AmalgamPipelineSession; nextForge: Fb0HwaForgeState; hwa: HwaInstance }> {
+  const diplomat = runDiplomatStep(rawSpec, utterances);
+  const researcher = await runResearcherStepAsync(diplomat, searchOptions);
   const professor = runProfessorStep(diplomat, researcher);
   const built = runEngineerBuildStep(forge, diplomat, researcher, professor, bounds);
 

@@ -73,7 +73,12 @@ import {
   Fb0CompositorMode,
   HwaIoEventInput,
 } from './engine/fb0HwaForge';
-import { runHwaAmalgamPipeline } from './engine/hwaAmalgamPipeline';
+import {
+  runDiplomatStep,
+  runHwaAmalgamPipeline,
+  runResearcherStepAsync,
+  serializeResearcherArtifact,
+} from './engine/hwaAmalgamPipeline';
 import { parseHumanLanguageSpec } from './engine/humanLanguageSpec';
 import {
   ConsoleMessage,
@@ -518,6 +523,81 @@ export default function App() {
         spawnedHwaSymbol: result.spawnedHwaSymbol,
       },
     ]);
+
+    if (result.requestedResearchPrompt) {
+      const researchPrompt = result.requestedResearchPrompt;
+      const researchUtterances = result.requestedResearchUtterances;
+      const spawnedSym = result.spawnedHwaSymbol;
+      const fmt64 = (v: bigint) =>
+        `0x${(v & 0xffffffffffffffffn).toString(16).toUpperCase().padStart(16, '0')}`;
+
+      void (async () => {
+        try {
+          const dipBrief = runDiplomatStep(researchPrompt, researchUtterances);
+          const dossier = await runResearcherStepAsync(dipBrief);
+          const fs = dossier.formalSpec;
+          const resJson = serializeResearcherArtifact(dipBrief, dossier);
+          const extCount = fs.externalSourceCount;
+          const fallbackCount = fs.fallbackCount;
+          const defLines = fs.baseNilDefinitions
+            .map(
+              (d) =>
+                `• ${d.term} ${d.nilAtom} [${d.source === 'canonical_fallback' ? 'fallback' : d.source}]: ${d.definition}`
+            )
+            .join('\n');
+
+          if (spawnedSym) {
+            setHwaForge((prev) => ({
+              ...prev,
+              hwas: prev.hwas.map((h) => {
+                if (h.symbolName !== spawnedSym || !h.amalgamTrace) return h;
+                const nextSteps = h.amalgamTrace.steps.map((st) => {
+                  if (st.role === 'researcher') {
+                    return {
+                      ...st,
+                      title: 'Formal Spec & Base ()',
+                      summary: `${dossier.recommendedStructure} · ${fs.baseNilDefinitions.length} base () def(s) (${extCount} ext/${fallbackCount} local) · congruence ${Math.round(fs.congruenceScore01 * 100)}%`,
+                      artifactTag: `${dossier.facetsAnalyzed.length} facet(s) · ()=${fs.baseNilDefinitions.length}`,
+                      artifactFilename: 'step2_researcher_dossier_external.json',
+                      artifactCode: resJson,
+                    };
+                  }
+                  if (st.role === 'amalgam') {
+                    return {
+                      ...st,
+                      summary: `Closed HWA := (. HWA HWA[]) → () · congruence ${Math.round(fs.congruenceScore01 * 100)}% (${fs.congruentWholeVerified ? 'WHOLE OK' : 'PARTIAL'}) · ${fs.baseNilDefinitions.length} base () def(s) (${extCount} external) · min_depth = 3`,
+                    };
+                  }
+                  return st;
+                });
+                return {
+                  ...h,
+                  amalgamTrace: { ...h.amalgamTrace, steps: nextSteps },
+                };
+              }),
+            }));
+          }
+
+          setConsoleMessages((prev) => [
+            ...prev,
+            {
+              id: `res-${idBase}`,
+              speaker: 'researcher',
+              timestamp: new Date().toTimeString().slice(0, 8),
+              text: `Formal HWA Spec (${fs.specId}) · ${extCount} external / ${fallbackCount} canonical base () def(s) · congruence ${Math.round(fs.congruenceScore01 * 100)}% (${fs.congruentWholeVerified ? 'WHOLE OK' : 'PARTIAL'})\n${defLines}\n${fs.resolvedWholeSummary}`,
+              codeLang: 'json',
+              emittedFilename: 'step2_researcher_dossier_external.json',
+              emittedCode: resJson,
+              stepHandoffIn: fmt64(dossier.inHandoff64),
+              stepHandoffOut: fmt64(dossier.handoff64),
+              chainVerified: dossier.inHandoff64 === dipBrief.handoff64,
+            },
+          ]);
+        } catch {
+          // Graceful non-blocking fallback: synchronous spec remains mounted.
+        }
+      })();
+    }
   }, [activeArchetype.code, activePlanet.code, bump, consoleRoleMode, ggufStatus, hwaForge, pendingSpecTurns]);
 
   const pendingSpecSummary = useMemo(
@@ -526,12 +606,25 @@ export default function App() {
   );
 
   const handleGenerateHwa = useCallback((intent: string, presetId?: string) => {
-    setHwaForge((prev) => {
-      if (presetId) {
-        return runHwaAmalgamPipeline(prev, presetId, fb0BoundsRef.current).nextForge;
+    const spec = presetId ?? intent;
+    void (async () => {
+      try {
+        const dipBrief = runDiplomatStep(spec);
+        const dossier = await runResearcherStepAsync(dipBrief);
+        setHwaForge(
+          (prev) =>
+            runHwaAmalgamPipeline(
+              prev,
+              spec,
+              fb0BoundsRef.current,
+              undefined,
+              dossier.formalSpec.baseNilDefinitions
+            ).nextForge
+        );
+      } catch {
+        setHwaForge((prev) => runHwaAmalgamPipeline(prev, spec, fb0BoundsRef.current).nextForge);
       }
-      return runHwaAmalgamPipeline(prev, intent, fb0BoundsRef.current).nextForge;
-    });
+    })();
     void generateHwaOnFb0;
   }, []);
 

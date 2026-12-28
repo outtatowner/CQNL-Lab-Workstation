@@ -3,6 +3,7 @@ import {
   Copy,
   Check,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   GitMerge,
@@ -34,9 +35,10 @@ import {
 } from '../engine/fb0HwaForge';
 import {
   AmalgamPipelineSession,
-  advanceAmalgamPipelineStep,
+  FormalHwaSpec,
+  advanceAmalgamPipelineStepAsync,
   createAmalgamPipelineSession,
-  runHwaAmalgamPipeline,
+  runHwaAmalgamPipelineAsync,
 } from '../engine/hwaAmalgamPipeline';
 
 interface Fb0HwaForgePanelProps {
@@ -85,6 +87,7 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
   const [pipelineSpec, setPipelineSpec] = useState<string>('amalgam paint + graphing calculator + 6NF grid');
   const [pipelineSession, setPipelineSession] = useState<AmalgamPipelineSession | null>(null);
   const [expandedForgeStep, setExpandedForgeStep] = useState<string | null>(null);
+  const [isResearching, setIsResearching] = useState<boolean>(false);
 
   const activeHwa =
     forge.hwas.find((h) => h.id === forge.activeHwaId) ??
@@ -102,25 +105,54 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
     [activeHwa]
   );
 
-  const handlePipelineStep = () => {
+  const activeFormalSpec = useMemo<FormalHwaSpec | null>(() => {
+    if (pipelineSession?.researcher?.formalSpec) {
+      return pipelineSession.researcher.formalSpec;
+    }
+    const step2 = activeHwa?.amalgamTrace?.steps.find((s) => s.role === 'researcher');
+    if (step2?.artifactCode) {
+      try {
+        const parsed = JSON.parse(step2.artifactCode) as { formalSpec?: FormalHwaSpec };
+        if (parsed && parsed.formalSpec && Array.isArray(parsed.formalSpec.baseNilDefinitions)) {
+          return parsed.formalSpec;
+        }
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }, [pipelineSession, activeHwa]);
+
+  const handlePipelineStep = async () => {
     const spec = pipelineSpec.trim() || 'qtgrid amalgam widget';
     const baseSession =
       !pipelineSession || pipelineSession.stage === 'complete' || pipelineSession.spec !== spec
         ? createAmalgamPipelineSession(spec)
         : pipelineSession;
-    const res = advanceAmalgamPipelineStep(baseSession, forge);
-    setPipelineSession(res.session);
-    if (res.nextForge !== forge && onCommitForge) {
-      onCommitForge(res.nextForge);
+    const willResearch = baseSession.stage === 'diplomat';
+    if (willResearch) setIsResearching(true);
+    try {
+      const res = await advanceAmalgamPipelineStepAsync(baseSession, forge);
+      setPipelineSession(res.session);
+      if (res.nextForge !== forge && onCommitForge) {
+        onCommitForge(res.nextForge);
+      }
+    } finally {
+      if (willResearch) setIsResearching(false);
     }
   };
 
-  const handlePipelineRunAll = () => {
+  const handlePipelineRunAll = async () => {
     const spec = pipelineSpec.trim() || 'qtgrid amalgam widget';
     if (onCommitForge) {
-      const res = runHwaAmalgamPipeline(forge, spec);
-      setPipelineSession(res.session);
-      onCommitForge(res.nextForge);
+      setIsResearching(true);
+      try {
+        const res = await runHwaAmalgamPipelineAsync(forge, spec);
+        setPipelineSession(res.session);
+        onCommitForge(res.nextForge);
+      } finally {
+        setIsResearching(false);
+      }
     } else {
       onGenerate(spec);
     }
@@ -580,23 +612,27 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
           />
           <button
             type="button"
-            onClick={handlePipelineStep}
-            className="px-3 py-1.5 rounded-sm text-xs font-mono border border-violet-500/60 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 whitespace-nowrap cursor-pointer"
+            disabled={isResearching}
+            onClick={() => void handlePipelineStep()}
+            className="px-3 py-1.5 rounded-sm text-xs font-mono border border-violet-500/60 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
-            {!pipelineSession || pipelineSession.stage === 'complete' || pipelineSession.spec !== pipelineSpec.trim()
-              ? 'Step 1: Diplomat'
-              : pipelineSession.stage === 'diplomat'
-                ? 'Step 2: Researcher'
-                : pipelineSession.stage === 'researcher'
-                  ? 'Step 3: Professor'
-                  : 'Step 4–5: Engineer & Mount'}
+            {isResearching && pipelineSession?.stage === 'diplomat'
+              ? 'Researching ()…'
+              : !pipelineSession || pipelineSession.stage === 'complete' || pipelineSession.spec !== pipelineSpec.trim()
+                ? 'Step 1: Diplomat'
+                : pipelineSession.stage === 'diplomat'
+                  ? 'Step 2: Researcher'
+                  : pipelineSession.stage === 'researcher'
+                    ? 'Step 3: Professor'
+                    : 'Step 4–5: Engineer & Mount'}
           </button>
           <button
             type="button"
-            onClick={handlePipelineRunAll}
-            className="px-3 py-1.5 rounded-sm text-xs font-mono bg-emerald-500 text-slate-950 hover:bg-emerald-400 font-medium whitespace-nowrap cursor-pointer"
+            disabled={isResearching}
+            onClick={() => void handlePipelineRunAll()}
+            className="px-3 py-1.5 rounded-sm text-xs font-mono bg-emerald-500 text-slate-950 hover:bg-emerald-400 disabled:opacity-50 font-medium whitespace-nowrap cursor-pointer"
           >
-            Run All Steps
+            {isResearching ? 'Researching ()…' : 'Run All Steps'}
           </button>
         </div>
 
@@ -667,6 +703,80 @@ export const Fb0HwaForgePanel: React.FC<Fb0HwaForgePanelProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Formal HWA Spec & External Base () Definitions */}
+        {activeFormalSpec && (
+          <div className="bg-[#05080f] border border-sky-900/60 rounded-sm p-3 space-y-2.5 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sky-300 font-semibold">
+                  Formal HWA Spec ({activeFormalSpec.specId}) · Base () Definitions
+                </div>
+                <div className="text-[10px] text-slate-400 truncate">
+                  {activeFormalSpec.equation} · {activeFormalSpec.externalSourceCount} external · {activeFormalSpec.fallbackCount} canonical fallback
+                </div>
+              </div>
+              <span
+                className={`px-1.5 py-0.5 rounded-xs text-[10px] border tabular-nums ${
+                  activeFormalSpec.congruentWholeVerified
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                }`}
+              >
+                congruence {Math.round(activeFormalSpec.congruenceScore01 * 100)}% ·{' '}
+                {activeFormalSpec.congruentWholeVerified ? 'WHOLE OK' : 'PARTIAL'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {activeFormalSpec.baseNilDefinitions.map((def) => {
+                const isExternal = def.source !== 'canonical_fallback';
+                return (
+                  <div
+                    key={`${def.role}-${def.normalizedTerm}`}
+                    className="bg-[#070b14] border border-slate-800 rounded-sm p-2 space-y-1 min-w-0"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-100 font-semibold truncate">{def.term}</span>
+                      <span
+                        className={`px-1 py-0.5 rounded-xs text-[9px] shrink-0 border ${
+                          isExternal
+                            ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
+                            : 'border-slate-700 bg-slate-900 text-slate-400'
+                        }`}
+                      >
+                        {isExternal ? 'wikipedia' : 'fallback'}
+                      </span>
+                    </div>
+                    <div className="text-[9.5px] text-violet-300 truncate">{def.nilAtom}</div>
+                    <p className="text-[10px] text-slate-400 leading-snug break-words">
+                      {def.definition}
+                    </p>
+                    {def.sourceUrl && (
+                      <a
+                        href={def.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[9.5px] text-sky-400 hover:text-sky-200 underline underline-offset-2"
+                      >
+                        <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Source article</span>
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="text-[10px] text-slate-300 bg-[#03060b] border border-slate-800/80 rounded-sm p-2 break-words">
+              {activeFormalSpec.resolvedWholeSummary}
+            </div>
+
+            <pre className="bg-[#03060b] border border-slate-800/80 rounded-sm p-2 text-[9.5px] text-slate-400 overflow-x-auto max-h-36 leading-relaxed">
+              {activeFormalSpec.formalDefinitionSexp}
+            </pre>
           </div>
         )}
       </div>
