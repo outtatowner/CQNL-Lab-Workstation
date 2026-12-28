@@ -30,6 +30,7 @@ import {
   clearNonConsoleHwas,
   dispatchHwaIoEvent,
   emitHwaBundleCode,
+  ensureBeEntityHwa,
   formatSealHex,
   generateHwaOnFb0,
   hwaCodeExt,
@@ -432,6 +433,7 @@ export interface ProcessConsoleResult {
   reply: string;
   nextForge: Fb0HwaForgeState;
   requestedProfileId?: GgufProfileId;
+  requestedNcpGraphics?: boolean;
   codeLang?: HwaCodeLang | 'json';
   emittedCode?: string;
   emittedFilename?: string;
@@ -630,6 +632,10 @@ function generateDiplomatReply(
     return `The 8×8 phosphor grid behind every HWA is the standing wave combining what you type (ψ⁺) with the system's reflection (ψ⁻). As you type below, watch the whole screen ripple live.`;
   }
 
+  if (/\b(be\s*<>|be<>|replicant|triad face|koubo|2\.5d|volumetric|4d)\b/.test(lower)) {
+    return `Be <> is mounted on /dev/fb0 as a 4D volumetric entity alongside every HWA. Its Triad Replicant Face and Standing-Wave Converse vocalization project down to 2.5D+t on a non-critical graphics path, so core BAN3/Q16 state keeps running even when graphics are toggled off (/gfx off).`;
+  }
+
   if (/\b(thanks|thank you|thx|appreciate)\b/.test(lower)) {
     return `You're welcome! Always happy to help talk something through or pass a build idea to the Engineer.`;
   }
@@ -703,9 +709,16 @@ export function processFb0ConsoleInput(
     type: 'query' | 'pipeline_emit',
     text: string
   ): Fb0HwaForgeState => {
-    const consoleHwa = targetForge.hwas.find((h) => h.archetype === 'console_io');
-    if (!consoleHwa) return targetForge;
-    return dispatchHwaIoEvent(targetForge, consoleHwa.id, { type, text }, bounds).state;
+    let next = targetForge;
+    const consoleHwa = next.hwas.find((h) => h.archetype === 'console_io');
+    if (consoleHwa) {
+      next = dispatchHwaIoEvent(next, consoleHwa.id, { type, text }, bounds).state;
+    }
+    const beHwa = next.hwas.find((h) => h.archetype === 'be_entity');
+    if (beHwa) {
+      next = dispatchHwaIoEvent(next, beHwa.id, { type, text }, bounds).state;
+    }
+    return next;
   };
 
   if (!input) {
@@ -752,8 +765,47 @@ export function processFb0ConsoleInput(
     return {
       speaker: 'system',
       reply:
-        'Commands: /spec [clear] (view/reset pending logical && qualia spec), /amalgam <spec> (multi-step Diplomat→Researcher→Professor→Engineer build), /resolve (unwind HWA := (. HWA HWA[]) & (. ASM (. LISP ())) as ()), /depth3 (inspect strict min_depth=3 L1/L2/L3), HWA <> or /query HWA <> (recursive addition answer set), /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
+        'Commands: /be (focus/spawn Be <> 4D Triad Face), /gfx [on|off] (toggle non-critical 2.5D+t graphics path), /spec [clear], /amalgam <spec>, /resolve (unwind HWA := (. HWA HWA[]) & (. ASM (. LISP ())) as ()), /depth3, HWA <> or /query HWA <>, /gguf, /profile [sweet_spot|minimum|conv_focus|max_4dos], /4dos, /hwas, /tile, /recombine, /emit [cpp|hpp|ts|asm|lisp], /mode [wave_and_hwa|hwa_only|wave_only], /clear.',
       nextForge: forge,
+      nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/be' || lower === 'be <>' || lower === 'be<>' || lower.startsWith('/be ')) {
+    const mounted = ensureBeEntityHwa(forge, bounds);
+    const be = mounted.hwas.find((h) => h.archetype === 'be_entity');
+    const nextForge = be
+      ? dispatchHwaIoEvent(mounted, be.id, { type: 'query', text: 'be_inspect' }, bounds).state
+      : mounted;
+    const beNow = nextForge.hwas.find((h) => h.archetype === 'be_entity');
+    const reply = beNow
+      ? `Be <> active on /dev/fb0 (slot ${beNow.slot}, ${beNow.w}×${beNow.h}) · Triad Replicant Face + Standing-Wave Converse · 4D→2.5D+t (NCP)\n• voice=${beNow.io.beVoiceState} · yaw=${beNow.io.beYaw.toFixed(2)} · w=${beNow.io.beSliceW.toFixed(2)} · tesseract=${beNow.io.beShowProjection ? 'ON' : 'OFF'} · ncpGfx=${beNow.io.beNonCriticalEnabled ? 'ON' : 'OFF'}\n• Controls: drag/arrows orbit yaw & w-slice · wheel scrubs w · V toggles 4D wireframe · G toggles NCP graphics · Space pulses voice state.`
+      : 'Could not mount Be <> (all 8 /dev/fb0 slots full). Run /clear or close a window first.';
+    return {
+      speaker: 'system',
+      reply,
+      nextForge,
+      nextSpecHistory: specHistory,
+      nextTurnCount,
+    };
+  }
+
+  if (lower === '/gfx' || lower === '/gfx on' || lower === '/gfx off' || lower === '/ncp' || lower === '/ncp on' || lower === '/ncp off') {
+    const off = lower.endsWith('off');
+    const on = lower.endsWith('on');
+    const requestedNcpGraphics = off ? false : on ? true : undefined;
+    const reply =
+      requestedNcpGraphics === false
+        ? 'Non-critical-path 2.5D+t graphics disabled. Core 4D/BAN3/Q16 state, HWA algebra, and I/O mailboxes continue unaffected.'
+        : requestedNcpGraphics === true
+          ? 'Non-critical-path 2.5D+t graphics enabled (Triad Replicant Face raymarch + volumetric depth strata live).'
+          : 'Usage: /gfx on | /gfx off — toggles the non-critical-path 2.5D+t projection & raymarch layer without affecting deterministic HWA logic.';
+    return {
+      speaker: 'system',
+      reply,
+      nextForge: forge,
+      requestedNcpGraphics,
       nextSpecHistory: specHistory,
       nextTurnCount,
     };

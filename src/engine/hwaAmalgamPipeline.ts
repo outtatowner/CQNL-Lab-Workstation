@@ -414,6 +414,7 @@ export function runDiplomatStep(
 export function runResearcherStep(brief: DiplomatSpecBrief): ResearcherDossier {
   const facetDataMap: Record<HwaArchetype, { ds: string; alg: string; io: string }> = {
     console_io: { ds: 'Ring transcript log', alg: 'Persona intent router', io: 'input/key_down/focus' },
+    be_entity: { ds: '4D hypervolume + Triad SDF + 64-bin wave', alg: 'Standing-Wave Converse → 2.5D+t projection (NCP)', io: 'pointer_move/wheel/key_down/query/pipeline_emit' },
     tic_tac_toe: { ds: '3×3 board + score + winLine', alg: '8-line win check + deterministic O AI', io: 'click/key_down/pointer_move' },
     paint: { ds: 'Bounded stroke vec (96)', alg: 'Swatch hit-test + Q8 tint', io: 'pointer_down/move/click' },
     text_editor: { ds: 'Line-gutter keyBuffer', alg: 'Cursor append/backspace', io: 'key_down/input/wheel' },

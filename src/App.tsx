@@ -50,6 +50,7 @@ import {
   createDesktopHwaForgeState,
   cycleHwaFocus,
   dispatchHwaIoEvent,
+  ensureBeEntityHwa,
   ensureConsoleHwa,
   generateHwaOnFb0,
   recombineHwas,
@@ -108,6 +109,7 @@ export default function App() {
   const [ariochKey, setAriochKey] = useState<AriochTemporalKey>('Now');
   const [tesseract, setTesseract] = useState<boolean>(true);
   const [faceWireframe, setFaceWireframe] = useState<boolean>(false);
+  const [nonCriticalGraphics, setNonCriticalGraphics] = useState<boolean>(true);
   const [fb0ClearToken, setFb0ClearToken] = useState<number>(0);
 
   const [draft, setDraft] = useState<string>('');
@@ -349,20 +351,25 @@ export default function App() {
     });
     consoleTurnRef.current = result.nextTurnCount;
     const wiredForge = (() => {
-      const consoleHwa = result.nextForge.hwas.find((h) => h.archetype === 'console_io');
-      if (!consoleHwa) return result.nextForge;
+      let next = result.nextForge;
       const evtType = result.spawnedHwaSymbol ? 'pipeline_emit' : 'query';
       const summary = result.spawnedHwaSymbol
         ? `built ${result.spawnedHwaSymbol}`
         : `${result.speaker}: ${result.reply.slice(0, 24)}`;
-      return dispatchHwaIoEvent(
-        result.nextForge,
-        consoleHwa.id,
-        { type: evtType, text: summary },
-        fb0BoundsRef.current
-      ).state;
+      const consoleHwa = next.hwas.find((h) => h.archetype === 'console_io');
+      if (consoleHwa) {
+        next = dispatchHwaIoEvent(next, consoleHwa.id, { type: evtType, text: summary }, fb0BoundsRef.current).state;
+      }
+      const beHwa = next.hwas.find((h) => h.archetype === 'be_entity');
+      if (beHwa) {
+        next = dispatchHwaIoEvent(next, beHwa.id, { type: evtType, text: summary }, fb0BoundsRef.current).state;
+      }
+      return next;
     })();
     setHwaForge(wiredForge);
+    if (result.requestedNcpGraphics !== undefined) {
+      setNonCriticalGraphics(result.requestedNcpGraphics);
+    }
     if (result.nextSpecHistory !== undefined) {
       setPendingSpecTurns(result.nextSpecHistory);
     }
@@ -617,6 +624,9 @@ export default function App() {
             onClearPendingSpec={() => setPendingSpecTurns([])}
             onOpenDocs={() => setActiveTab('docs')}
             onOpenEncyclopediaHwa={handleOpenEncyclopediaHwa}
+            onEnsureBeEntityHwa={(b) => setHwaForge((prev) => ensureBeEntityHwa(prev, b))}
+            nonCriticalGraphics={nonCriticalGraphics}
+            onToggleNonCriticalGraphics={() => setNonCriticalGraphics((v) => !v)}
           />
         </main>
       ) : (
@@ -968,6 +978,7 @@ export default function App() {
                       hwas={hwaForge.hwas}
                       activeHwaId={hwaForge.activeHwaId}
                       compositorMode={hwaForge.compositorMode}
+                      nonCriticalGraphics={nonCriticalGraphics}
                       onSelectHwa={(id) => handleHwaIoEvent(id, { type: 'focus' })}
                       onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
                       onHwaIoEvent={handleHwaIoEvent}
@@ -1052,6 +1063,7 @@ export default function App() {
                   hwas={hwaForge.hwas}
                   activeHwaId={hwaForge.activeHwaId}
                   compositorMode={hwaForge.compositorMode}
+                  nonCriticalGraphics={nonCriticalGraphics}
                   onSelectHwa={(id) => handleHwaIoEvent(id, { type: 'focus' })}
                   onMoveHwa={(id, x, y) => setHwaForge((prev) => moveHwa(prev, id, x, y))}
                   onHwaIoEvent={handleHwaIoEvent}

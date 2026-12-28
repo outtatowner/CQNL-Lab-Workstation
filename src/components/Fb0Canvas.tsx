@@ -27,6 +27,7 @@ interface Fb0CanvasProps {
   hwas?: HwaInstance[];
   activeHwaId?: string | null;
   compositorMode?: Fb0CompositorMode;
+  nonCriticalGraphics?: boolean;
   onSelectHwa?: (id: string) => void;
   onMoveHwa?: (id: string, x: number, y: number) => void;
   onHwaIoEvent?: (targetId: string, event: HwaIoEventInput) => void;
@@ -55,6 +56,7 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   hwas = [],
   activeHwaId = null,
   compositorMode = 'wave_only',
+  nonCriticalGraphics = true,
   onSelectHwa,
   onMoveHwa,
   onHwaIoEvent,
@@ -68,6 +70,7 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   const fitToCanvasRef = useRef(fitToCanvas);
   const activeIdRef = useRef(activeHwaId);
   const modeRef = useRef<Fb0CompositorMode>(compositorMode);
+  const nonCriticalRef = useRef(nonCriticalGraphics);
   const fitTransformRef = useRef<{ scale: number; offsetX: number; offsetY: number }>({
     scale: 1,
     offsetX: 0,
@@ -97,6 +100,7 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
   fitToCanvasRef.current = fitToCanvas;
   activeIdRef.current = activeHwaId;
   modeRef.current = compositorMode;
+  nonCriticalRef.current = nonCriticalGraphics;
 
   useEffect(() => {
     let buf = waveBufferRef.current;
@@ -261,6 +265,14 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
         }
         fitTransformRef.current = { scale, offsetX, offsetY };
 
+        if (nonCriticalRef.current) {
+          // Subtle 2.5D+t horizon/w-axis guide (non-critical path)
+          ctx.save();
+          ctx.font = '9px "JetBrains Mono", monospace';
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.42)';
+          ctx.fillText('2.5D+t NCP · 4D Volumetric Projection (Be <> & HWAs)', 10, h - 10);
+          ctx.restore();
+        }
         ctx.save();
         if (scale < 1) {
           ctx.translate(offsetX, offsetY);
@@ -272,7 +284,12 @@ export const Fb0Canvas: React.FC<Fb0CanvasProps> = ({
             hwa,
             tick,
             hwa.id === activeIdRef.current,
-            waveEnv01
+            waveEnv01,
+            {
+              wave,
+              nonCriticalGraphics: nonCriticalRef.current,
+              totalHwas: list.length,
+            }
           );
         }
         ctx.restore();

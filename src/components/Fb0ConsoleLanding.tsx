@@ -80,6 +80,9 @@ interface Fb0ConsoleLandingProps {
   onClearPendingSpec?: () => void;
   onOpenDocs?: () => void;
   onOpenEncyclopediaHwa?: (bounds: Fb0Bounds) => void;
+  onEnsureBeEntityHwa?: (bounds: Fb0Bounds) => void;
+  nonCriticalGraphics?: boolean;
+  onToggleNonCriticalGraphics?: () => void;
 }
 
 const ROLE_MODES: ReadonlyArray<{ id: ConsoleRoleMode; label: string }> = [
@@ -142,6 +145,9 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
   onClearPendingSpec,
   onOpenDocs,
   onOpenEncyclopediaHwa,
+  onEnsureBeEntityHwa,
+  nonCriticalGraphics = true,
+  onToggleNonCriticalGraphics,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
@@ -715,6 +721,7 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
             hwas={forge.hwas}
             activeHwaId={forge.activeHwaId}
             compositorMode={forge.compositorMode}
+            nonCriticalGraphics={nonCriticalGraphics}
             onSelectHwa={onSelectHwa}
             onMoveHwa={(id, x, y) => onMoveHwa(id, x, y, stageSize)}
             onHwaIoEvent={(id, ev) => onHwaIoEvent?.(id, ev, stageSize)}
@@ -893,6 +900,31 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
                 <span>Console</span>
               </button>
 
+              {onEnsureBeEntityHwa && (
+                <button
+                  type="button"
+                  onClick={() => onEnsureBeEntityHwa(stageSize)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-cyan-500/60 bg-cyan-950/45 text-cyan-200 hover:bg-cyan-900/45 whitespace-nowrap cursor-pointer"
+                >
+                  <span>Be &lt;&gt;</span>
+                </button>
+              )}
+
+              {onToggleNonCriticalGraphics && (
+                <button
+                  type="button"
+                  onClick={onToggleNonCriticalGraphics}
+                  title="Toggle non-critical-path 2.5D+t volumetric projection & Triad Face raymarch"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border whitespace-nowrap cursor-pointer ${
+                    nonCriticalGraphics
+                      ? 'border-emerald-500/60 bg-emerald-950/40 text-emerald-200'
+                      : 'border-slate-700 bg-[#0a101d] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span>2.5D+t NCP {nonCriticalGraphics ? 'ON' : 'OFF'}</span>
+                </button>
+              )}
+
               {onOpenEncyclopediaHwa && (
                 <button
                   type="button"
@@ -973,6 +1005,7 @@ export const Fb0ConsoleLanding: React.FC<Fb0ConsoleLandingProps> = ({
               hwas={forge.hwas}
               activeHwaId={forge.activeHwaId}
               compositorMode={forge.compositorMode}
+              nonCriticalGraphics={nonCriticalGraphics}
               onSelectHwa={onSelectHwa}
               onMoveHwa={(id, x, y) => onMoveHwa(id, x, y, stageSize)}
               onHwaIoEvent={(id, ev) => onHwaIoEvent?.(id, ev, stageSize)}

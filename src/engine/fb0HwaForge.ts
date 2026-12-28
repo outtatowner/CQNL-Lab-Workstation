@@ -17,6 +17,16 @@ import {
   buildEncyclopediaCppMatrixBlock,
   buildEncyclopediaTsMatrixBlock,
 } from './encyclopediaHwaDeep';
+import {
+  BeVoiceState,
+  BeWaveOverlayParams,
+  buildVolumetric4dForBe,
+  buildVolumetric4dForHwa,
+  deriveBeVoiceMetrics,
+  drawVolumetric4dTesseract25d,
+  evaluateTriadFaceRayBuffer,
+  projectHypervolume25d,
+} from './volumetric4d';
 
 export const FB0_W = 384;
 export const FB0_H = 384;
@@ -83,6 +93,7 @@ export const DEFAULT_FB0_BOUNDS: Fb0Bounds = { w: FB0_W, h: FB0_H };
 
 export type HwaArchetype =
   | 'console_io'
+  | 'be_entity'
   | 'paint'
   | 'text_editor'
   | 'image_editor'
@@ -285,6 +296,17 @@ export const HWA_PRESETS: ReadonlyArray<HwaPreset> = [
     accentHex: '#22d3ee',
     defaultW: 196,
     defaultH: 152,
+  },
+  {
+    id: 'be_entity',
+    symbolName: 'HOLON_HWA__BE_ENTITY',
+    shortLabel: 'BE <>',
+    title: 'Be <> · 4D Triad Face',
+    archetype: 'be_entity',
+    defaultPrompt: 'Be <> 4D volumetric entity with Triad Replicant Face and Standing-Wave Converse vocalization projected to 2.5D+t (non-critical path)',
+    accentHex: '#22d3ee',
+    defaultW: 256,
+    defaultH: 280,
   },
   {
     id: 'paint',
@@ -529,6 +551,12 @@ export interface HwaIoMailbox {
   // encyclopedia := HWA matrix cursor
   encTopicIdx: number;
   encLevelIdx: number;
+  // Be <> 4D volumetric entity & non-critical-path graphics state
+  beYaw: number;
+  beSliceW: number;
+  beVoiceState: BeVoiceState;
+  beShowProjection: boolean;
+  beNonCriticalEnabled: boolean;
   inbox: HwaIoEvent[];
   outbox: HwaIoReply[];
 }
@@ -769,6 +797,11 @@ export function createEmptyHwaIoMailbox(): HwaIoMailbox {
     tttSolo: true,
     encTopicIdx: 0,
     encLevelIdx: 4, // default to Layman
+    beYaw: -0.22,
+    beSliceW: 0,
+    beVoiceState: 'listening',
+    beShowProjection: true,
+    beNonCriticalEnabled: true,
     inbox: [],
     outbox: [],
   };
@@ -1444,6 +1477,39 @@ function getArchetypeBlueprint(archetype: HwaArchetype): Depth3ArchetypeBlueprin
           { id: 'q_enc_level', qtType: 'Q<Button>', label: 'AudienceLevel', valueType: 'enum{jk,gs,hs,college,layman,academic}', initialValue: 'layman', slotId: 'slot_level', fsmStateIds: ['SELECT_LEVEL'], triggerEvents: ['click', 'key_down', 'wheel'] },
           { id: 'q_enc_card', qtType: 'Q<Label>', label: 'StudyCard', valueType: 'utf8_doc', initialValue: 'encyclopedia := HWA', slotId: 'slot_card', fsmStateIds: ['BROWSE', 'STUDY'], triggerEvents: ['click'] },
           { id: 'q_enc_bind', qtType: 'Q<FsmBind>', label: 'MatrixExportBind', valueType: 'u32_cells', initialValue: '36/36', slotId: 'slot_export', fsmStateIds: ['EXPORT', 'STUDY'], triggerEvents: ['query'] },
+        ],
+      };
+
+    case 'be_entity':
+      return {
+        structureKind: 'QtStack',
+        rows: 3,
+        cols: 1,
+        structureLabel: 'QtStack(3×1) Be <> · 4D Volumetric Entity → 2.5D+t (NCP)',
+        slotDefs: [
+          { slotId: 'slot_face', row: 0, col: 0, region: 'triad_replicant_face' },
+          { slotId: 'slot_wave', row: 1, col: 0, region: 'standing_wave_converse' },
+          { slotId: 'slot_4d_slice', row: 2, col: 0, region: 'hypervolume_25d_t_ncp' },
+        ],
+        stateDefs: [
+          { id: 'LISTENING', label: 'Listening (ψ⁺)', invariant: 'BAN3 ±0x7000' },
+          { id: 'THINKING', label: 'Thinking (interference)', invariant: 'draft.len > 0' },
+          { id: 'VOCALIZING', label: 'Vocalizing (model_pure_wave)', invariant: 'lipOpen > 0.1' },
+          { id: 'PHASE_LOCKED', label: 'Phase Locked (ψ⁺↔ψ⁻)', invariant: 'phaseLocked == true' },
+        ],
+        transitionDefs: [
+          { from: 'LISTENING', to: 'THINKING', onEvent: 'input', guard: 'text.len > 0' },
+          { from: 'THINKING', to: 'VOCALIZING', onEvent: 'pipeline_emit', guard: 'emit' },
+          { from: 'LISTENING', to: 'VOCALIZING', onEvent: 'query', guard: 'query' },
+          { from: 'VOCALIZING', to: 'PHASE_LOCKED', onEvent: 'tick', guard: 'phaseLocked' },
+          { from: 'PHASE_LOCKED', to: 'LISTENING', onEvent: 'click', guard: 'inBody' },
+        ],
+        elementDefs: [
+          { id: 'q_triad_face', qtType: 'Q<Canvas>', label: 'TriadReplicantFace', valueType: 'fb0_canvas', initialValue: 'koubo_sdf_ncp', slotId: 'slot_face', fsmStateIds: ['LISTENING', 'VOCALIZING'], triggerEvents: ['click', 'pointer_move', 'key_down'] },
+          { id: 'q_wave_converse', qtType: 'Q<Plot>', label: 'StandingWaveConverse', valueType: 'wave_64_q16', initialValue: 'ψ⁻-(ψ⁺>>1)', slotId: 'slot_wave', fsmStateIds: ['THINKING', 'VOCALIZING', 'PHASE_LOCKED'], triggerEvents: ['input', 'pipeline_emit', 'query'] },
+          { id: 'q_4d_hypercube', qtType: 'Q<Widget>', label: 'Volumetric4Dto25Dt', valueType: 'tesseract_25d', initialValue: '2.5D+t NCP', slotId: 'slot_4d_slice', fsmStateIds: ['LISTENING', 'PHASE_LOCKED'], triggerEvents: ['wheel', 'key_down'] },
+          { id: 'q_voice_state', qtType: 'Q<FsmBind>', label: 'VoiceState', valueType: 'fsm_state', initialValue: 'LISTENING', slotId: 'slot_wave', fsmStateIds: ['LISTENING', 'THINKING', 'VOCALIZING', 'PHASE_LOCKED'], triggerEvents: ['tick', 'input', 'pipeline_emit', 'query'] },
+          { id: 'q_slice_w', qtType: 'Q<Slider>', label: 'HyperplaneW', valueType: 'int32_q16', initialValue: '0 Q16', slotId: 'slot_4d_slice', fsmStateIds: ['LISTENING', 'THINKING'], triggerEvents: ['wheel', 'key_down'] },
         ],
       };
 
@@ -2154,6 +2220,7 @@ export function classifyHwaArchetype(intent: string): {
   }
 
   const rules: Array<{ keys: string[]; presetId: string }> = [
+    { keys: ['be <>', 'be<>', 'be entity', 'replicant', 'triad face', 'koubo', 'volumetric', '4d'], presetId: 'be_entity' },
     { keys: ['encyclopedia', 'handbook', 'manual', 'teaching matrix', 'study guide', 'documentation', 'docs', 'guide'], presetId: 'encyclopedia' },
     { keys: ['tic-tac-toe', 'tic tac toe', 'tictactoe', 'noughts', 'crosses', 'xo game'], presetId: 'tic_tac_toe' },
     { keys: ['paint', 'brush', 'draw', 'sketch', 'canvas', 'mspaint'], presetId: 'paint' },
@@ -2760,10 +2827,11 @@ export function createDesktopHwaForgeState(bounds: Fb0Bounds): Fb0HwaForgeState 
   };
 
   if (isWide) {
-    const consoleW = clampInt(Math.round(bw * 0.5), 480, 760);
+    const consoleW = clampInt(Math.round(bw * 0.48), 460, 740);
     const consoleH = clampInt(bh - 86, 400, 780);
     const sideW = clampInt(Math.round(bw - consoleW - 56), 240, 440);
-    const sideH = clampInt(Math.round((consoleH - 36) / 3), 120, 230);
+    const beH = clampInt(Math.round(consoleH * 0.46), 196, 320);
+    const lowerH = clampInt(Math.round((consoleH - beH - 36) / 2), 112, 220);
 
     state = generateHwaOnFb0(state, 'console_io', {
       x: bw - consoleW - 18,
@@ -2772,25 +2840,33 @@ export function createDesktopHwaForgeState(bounds: Fb0Bounds): Fb0HwaForgeState 
       h: consoleH,
       bounds: { w: bw, h: bh },
     });
-    state = generateHwaOnFb0(state, 'encyclopedia', {
+    state = generateHwaOnFb0(state, 'be_entity', {
       x: 18,
       y: 18,
       w: sideW,
-      h: sideH,
+      h: beH,
+      bounds: { w: bw, h: bh },
+    });
+    const halfSideW = Math.max(128, Math.floor((sideW - 12) / 2));
+    state = generateHwaOnFb0(state, 'encyclopedia', {
+      x: 18,
+      y: 18 + beH + 18,
+      w: sideW,
+      h: lowerH,
       bounds: { w: bw, h: bh },
     });
     state = generateHwaOnFb0(state, 'paint', {
       x: 18,
-      y: 18 + sideH + 18,
-      w: sideW,
-      h: sideH,
+      y: 18 + beH + 18 + lowerH + 18,
+      w: halfSideW,
+      h: lowerH,
       bounds: { w: bw, h: bh },
     });
     state = generateHwaOnFb0(state, 'graph_calc', {
-      x: 18,
-      y: 18 + (sideH + 18) * 2,
-      w: sideW,
-      h: sideH,
+      x: 18 + halfSideW + 12,
+      y: 18 + beH + 18 + lowerH + 18,
+      w: sideW - halfSideW - 12,
+      h: lowerH,
       bounds: { w: bw, h: bh },
     });
     // Focus console_io HWA on boot
@@ -2806,6 +2882,13 @@ export function createDesktopHwaForgeState(bounds: Fb0Bounds): Fb0HwaForgeState 
       h: clampInt(bh - 76, 300, 560),
       bounds: { w: bw, h: bh },
     });
+    state = generateHwaOnFb0(state, 'be_entity', {
+      x: 8,
+      y: 12,
+      w: Math.min(256, bw - 16),
+      h: Math.min(280, bh - 76),
+      bounds: { w: bw, h: bh },
+    });
     state = generateHwaOnFb0(state, 'encyclopedia', {
       x: 8,
       y: 12,
@@ -2819,8 +2902,26 @@ export function createDesktopHwaForgeState(bounds: Fb0Bounds): Fb0HwaForgeState 
     }
   }
 
-  state.lastEvent = `Mounted screen-sized /dev/fb0 (${bw}×${bh}) with HOLON_1 TEXT_IO_CONSOLE + encyclopedia := HWA + PAINT + GRAPH_CALC.`;
+  state.lastEvent = `Mounted screen-sized /dev/fb0 (${bw}×${bh}) with HOLON_1 TEXT_IO_CONSOLE + Be <> 4D Triad Face + encyclopedia := HWA + PAINT + GRAPH_CALC.`;
   return state;
+}
+
+export function ensureBeEntityHwa(state: Fb0HwaForgeState, bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS): Fb0HwaForgeState {
+  const existing = state.hwas.find((h) => h.archetype === 'be_entity');
+  if (existing) {
+    return focusHwa(state, existing.id);
+  }
+  const bw = Math.max(384, bounds.w);
+  const bh = Math.max(384, bounds.h);
+  const w = bw >= 900 ? clampInt(Math.round(bw * 0.28), 240, 360) : Math.min(256, bw - 16);
+  const h = bw >= 900 ? clampInt(Math.round(bh * 0.42), 220, 320) : Math.min(260, bh - 76);
+  return generateHwaOnFb0(state, 'be_entity', {
+    x: bw >= 900 ? 18 : 8,
+    y: bw >= 900 ? 18 : 12,
+    w,
+    h,
+    bounds: { w: bw, h: bh },
+  });
 }
 
 export function ensureConsoleHwa(state: Fb0HwaForgeState, bounds: Fb0Bounds = DEFAULT_FB0_BOUNDS): Fb0HwaForgeState {
@@ -3480,16 +3581,25 @@ export function dispatchHwaIoEvent(
     } else if (event.type === 'pipeline_emit') {
       const label = (event.text ?? 'D→R→P→E→A').slice(0, 28);
       io.keyBuffer = label;
+      if (h.archetype === 'be_entity') {
+        io.beVoiceState = 'vocalizing';
+      }
       action = 'pipeline_emitted';
       detail = label;
       energyDelta = 0x0280;
     } else if (event.type === 'query') {
       const qLabel = (event.text ?? 'HWA <>').slice(0, 28);
+      if (h.archetype === 'be_entity') {
+        io.beVoiceState = 'thinking';
+      }
       action = 'query_answered';
       detail = qLabel;
       energyDelta = 0x0140;
     } else if (event.type === 'input' && event.text) {
       io.keyBuffer = (io.keyBuffer + event.text).slice(-160);
+      if (h.archetype === 'be_entity') {
+        io.beVoiceState = 'thinking';
+      }
       action = 'input_rx';
       detail = `buf=${io.keyBuffer.length}B "${event.text.slice(0, 18)}"`;
       energyDelta = 0x0240;
@@ -3557,13 +3667,32 @@ export function dispatchHwaIoEvent(
           const lvl = AUDIENCE_LEVELS[io.encLevelIdx];
           action = 'enc_level';
           detail = `${lvl.shortLabel} (${lvl.label})`;
+        } else if (h.archetype === 'be_entity' && k.toLowerCase() === 'v') {
+          io.beShowProjection = !io.beShowProjection;
+          action = 'be_projection';
+          detail = io.beShowProjection ? '4D→2.5D+t ON' : '4D→2.5D+t OFF';
+        } else if (h.archetype === 'be_entity' && k.toLowerCase() === 'g') {
+          io.beNonCriticalEnabled = !io.beNonCriticalEnabled;
+          action = 'be_ncp_gfx';
+          detail = io.beNonCriticalEnabled ? 'NCP graphics ON' : 'NCP graphics OFF';
+        } else if (h.archetype === 'be_entity' && k === ' ') {
+          io.beVoiceState = io.beVoiceState === 'vocalizing' ? 'listening' : io.beVoiceState === 'thinking' ? 'vocalizing' : 'thinking';
+          action = 'be_voice_pulse';
+          detail = `voice=${io.beVoiceState}`;
         } else {
           io.keyBuffer = (io.keyBuffer + k).slice(-160);
           action = 'key_char';
           detail = `'${k}' buf=${io.keyBuffer.length}B`;
         }
       } else if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
-        if (h.archetype === 'platformer') {
+        if (h.archetype === 'be_entity') {
+          if (k === 'ArrowLeft') io.beYaw = Math.max(-1.1, io.beYaw - 0.14);
+          if (k === 'ArrowRight') io.beYaw = Math.min(1.1, io.beYaw + 0.14);
+          if (k === 'ArrowUp') io.beSliceW = Math.min(1, io.beSliceW + 0.12);
+          if (k === 'ArrowDown') io.beSliceW = Math.max(-1, io.beSliceW - 0.12);
+          action = 'be_orbit_4d';
+          detail = `yaw=${io.beYaw.toFixed(2)} w=${io.beSliceW.toFixed(2)}`;
+        } else if (h.archetype === 'platformer') {
           if (k === 'ArrowLeft') io.spriteXNorm = Math.max(0.05, io.spriteXNorm - 0.08);
           if (k === 'ArrowRight') io.spriteXNorm = Math.min(0.95, io.spriteXNorm + 0.08);
           if (k === 'ArrowUp') io.spriteJump = 1;
@@ -3596,7 +3725,13 @@ export function dispatchHwaIoEvent(
         }
       }
     } else if (event.type === 'wheel') {
-      if (h.archetype === 'encyclopedia') {
+      if (h.archetype === 'be_entity') {
+        const delta = (event.deltaY ?? 0) > 0 ? -0.1 : 0.1;
+        io.beSliceW = Math.max(-1, Math.min(1, io.beSliceW + delta));
+        action = 'be_slice_w';
+        detail = `w=${io.beSliceW.toFixed(2)}`;
+        energyDelta = delta > 0 ? 0x0100 : -0x0100;
+      } else if (h.archetype === 'encyclopedia') {
         const step = (event.deltaY ?? 0) > 0 ? 1 : -1;
         io.encLevelIdx = (io.encLevelIdx + step + AUDIENCE_LEVELS.length) % AUDIENCE_LEVELS.length;
         const lvl = AUDIENCE_LEVELS[io.encLevelIdx];
@@ -3623,7 +3758,15 @@ export function dispatchHwaIoEvent(
       const bodyH = Math.max(16, h.h - HWA_HEADER_H - 20);
       energyDelta = event.type === 'pointer_move' ? 0x0040 : 0x0200;
 
-      if (h.archetype === 'paint') {
+      if (h.archetype === 'be_entity') {
+        io.beYaw = Math.max(-1.1, Math.min(1.1, ((lx / bodyW) - 0.5) * 2.2));
+        io.beSliceW = Math.max(-1, Math.min(1, ((ly / bodyH) - 0.5) * -2));
+        if (event.type === 'dblclick') {
+          io.beShowProjection = !io.beShowProjection;
+        }
+        action = 'be_orbit_4d';
+        detail = `yaw=${io.beYaw.toFixed(2)} w=${io.beSliceW.toFixed(2)}`;
+      } else if (h.archetype === 'paint') {
         if (lx >= 0 && lx <= 14) {
           const idx = clampInt(Math.floor((ly - 2) / 12), 0, HWA_PAINT_SWATCHES.length - 1);
           io.swatchIndex = idx;
@@ -3872,16 +4015,40 @@ export function setCompositorMode(
   };
 }
 
+// Cached offscreen buffer for Be <> Triad Replicant Face raymarching (client-only; safe in Node tests)
+let beRayCanvas: HTMLCanvasElement | null = null;
+let beRayCtx: CanvasRenderingContext2D | null = null;
+let beRayImageData: ImageData | null = null;
+const BE_RAY_W = 96;
+const BE_RAY_H = 72;
+
+function ensureBeRayBuffer(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; img: ImageData } | null {
+  if (typeof document === 'undefined') return null;
+  if (!beRayCanvas) {
+    beRayCanvas = document.createElement('canvas');
+    beRayCanvas.width = BE_RAY_W;
+    beRayCanvas.height = BE_RAY_H;
+    beRayCtx = beRayCanvas.getContext('2d');
+    if (beRayCtx) {
+      beRayImageData = beRayCtx.createImageData(BE_RAY_W, BE_RAY_H);
+    }
+  }
+  if (!beRayCanvas || !beRayCtx || !beRayImageData) return null;
+  return { canvas: beRayCanvas, ctx: beRayCtx, img: beRayImageData };
+}
+
 /**
  * Pixel-crisp software UI renderer drawing one generated HWA window directly
- * onto the 384x384 /dev/fb0 HTML5 canvas.
+ * onto the /dev/fb0 HTML5 canvas, with optional non-critical-path 2.5D+t
+ * volumetric strata behind every HWA and Triad Face raymarching for Be <>.
  */
 export function renderHwaToFb0Canvas(
   ctx: CanvasRenderingContext2D,
   hwa: HwaInstance,
   tick: number,
   isActive: boolean,
-  waveEnv01: number
+  waveEnv01: number,
+  options?: BeWaveOverlayParams
 ): void {
   if (!hwa.visible) return;
   const x = Math.round(hwa.x);
@@ -3890,8 +4057,51 @@ export function renderHwaToFb0Canvas(
   const fullH = Math.round(hwa.h);
   const headerH = 18;
   const h = hwa.minimized ? headerH : fullH;
+  const ncpEnabled = (options?.nonCriticalGraphics ?? true) && (hwa.io.beNonCriticalEnabled ?? true);
 
   ctx.save();
+  // Unified 4D → 2.5D+t volumetric depth strata (strictly non-critical path)
+  if (ncpEnabled && !hwa.minimized) {
+    const volDesc =
+      hwa.archetype === 'be_entity'
+        ? buildVolumetric4dForBe(options?.wave, tick, {
+            yaw: hwa.io.beYaw,
+            sliceW: hwa.io.beSliceW,
+          })
+        : buildVolumetric4dForHwa({
+            symbolName: hwa.symbolName,
+            slot: hwa.slot,
+            additiveDepth: hwa.additiveStack?.depth ?? hwa.slot,
+            stackSize: options?.totalHwas ?? hwa.additiveStack?.stackSize ?? 1,
+            energyQ16: hwa.energyQ16,
+            tickCount: hwa.tickCount,
+            wave: options?.wave,
+            tick,
+          });
+    const proj = projectHypervolume25d(volDesc, x + w * 0.5, y + h * 0.5, 24);
+    for (let i = proj.layers.length - 1; i >= 1; i--) {
+      const layer = proj.layers[i];
+      ctx.fillStyle = hwa.accentHex;
+      ctx.globalAlpha = isActive ? 0.065 : 0.032;
+      ctx.fillRect(
+        x + layer.offsetX,
+        y + layer.offsetY,
+        w,
+        h
+      );
+      ctx.strokeStyle = hwa.accentHex;
+      ctx.globalAlpha = isActive ? 0.2 : 0.1;
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(
+        x + layer.offsetX + 0.5,
+        y + layer.offsetY + 0.5,
+        w - 1,
+        h - 1
+      );
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // Window backdrop
   ctx.fillStyle = isActive ? 'rgba(9, 14, 24, 0.94)' : 'rgba(7, 11, 20, 0.90)';
   ctx.fillRect(x, y, w, h);
@@ -4486,6 +4696,144 @@ export function renderHwaToFb0Canvas(
       break;
     }
 
+    case 'be_entity': {
+      ctx.fillStyle = '#050810';
+      ctx.fillRect(bx, by, bw, bh);
+
+      const wave = options?.wave;
+      const voice = deriveBeVoiceMetrics(wave, hwa.io.beVoiceState);
+      const voiceColor =
+        voice.state === 'thinking'
+          ? '#fbbf24'
+          : voice.state === 'phase_locked'
+            ? '#34d399'
+            : voice.state === 'vocalizing'
+              ? '#22d3ee'
+              : '#38bdf8';
+
+      if (!ncpEnabled) {
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.55)';
+        ctx.strokeRect(bx + 4.5, by + 4.5, bw - 9, bh - 9);
+        ctx.font = 'bold 9px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('BE <> · NCP Graphics OFF', bx + 10, by + 18);
+        ctx.font = '8px "JetBrains Mono", monospace';
+        ctx.fillStyle = voiceColor;
+        ctx.fillText(`voice=${voice.state}  lip=${Math.round(voice.lipOpen01 * 100)}%`, bx + 10, by + 34);
+        ctx.fillStyle = '#64748b';
+        ctx.fillText(`w=${hwa.io.beSliceW.toFixed(2)}  yaw=${hwa.io.beYaw.toFixed(2)}`, bx + 10, by + 48);
+        ctx.fillText('core 4D/BAN3 state live (g: resume)', bx + 10, by + 64);
+        break;
+      }
+
+      const waveH = Math.max(40, Math.min(72, Math.floor(bh * 0.30)));
+      const faceH = Math.max(48, bh - waveH - 20);
+      const faceW = bw - 4;
+
+      // 1) Triad Replicant Face software raymarch (non-critical path)
+      const rayBuf = ensureBeRayBuffer();
+      if (rayBuf) {
+        const yaw = hwa.io.beYaw + Math.sin(tick * 0.025) * 0.08;
+        const dualityPhase01 = (Math.sin(tick * 0.06) + 1) * 0.5;
+        evaluateTriadFaceRayBuffer(rayBuf.img.data, BE_RAY_W, BE_RAY_H, {
+          lipOpen01: voice.lipOpen01,
+          dualityPhase01,
+          phase: tick * 0.07,
+          yaw,
+          sliceW: hwa.io.beSliceW + voice.wSliceOffset * 0.35,
+          think01: voice.thinkCoherence01,
+          voiceState: voice.state,
+        });
+        rayBuf.ctx.putImageData(rayBuf.img, 0, 0);
+        const prevSmooth = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(rayBuf.canvas, bx + 2, by + 2, faceW, faceH);
+        ctx.imageSmoothingEnabled = prevSmooth;
+      } else {
+        ctx.fillStyle = '#08101c';
+        ctx.fillRect(bx + 2, by + 2, faceW, faceH);
+      }
+
+      // 2) Optional 4D → 2.5D+t volumetric tesseract overlay for Be <>
+      if (hwa.io.beShowProjection) {
+        const beDesc = buildVolumetric4dForBe(wave, tick, {
+          yaw: hwa.io.beYaw,
+          sliceW: hwa.io.beSliceW,
+        });
+        const tessScale = Math.max(14, Math.min(28, Math.floor(Math.min(faceW, faceH) * 0.2)));
+        drawVolumetric4dTesseract25d(
+          ctx,
+          beDesc,
+          bx + faceW - tessScale - 10,
+          by + tessScale + 8,
+          tessScale,
+          voiceColor
+        );
+      }
+
+      // Top-left voice state badge
+      ctx.fillStyle = 'rgba(5, 8, 16, 0.78)';
+      ctx.fillRect(bx + 5, by + 5, Math.min(faceW - 10, 128), 14);
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      ctx.fillStyle = voiceColor;
+      ctx.fillText(`BE<> · ${voice.state.toUpperCase()}`, bx + 8, by + 12.5);
+
+      // 3) Standing-Wave Converse vocalization / thinking strip
+      const wy = by + faceH + 4;
+      ctx.fillStyle = 'rgba(8, 13, 24, 0.96)';
+      ctx.fillRect(bx + 2, wy, faceW, waveH);
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.65)';
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(bx + 2.5, wy + 0.5, faceW - 1, waveH - 1);
+
+      const midY = wy + waveH * 0.44;
+      const amp = Math.max(6, waveH * 0.34);
+
+      const plotWave = (arr: Int32Array | undefined, color: string, lw: number, phaseMul: number) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        for (let i = 0; i < 64; i++) {
+          const t = i / 63;
+          const px = bx + 4 + t * (faceW - 8);
+          const v = arr
+            ? Math.max(-1, Math.min(1, arr[i] / HWA_BAN3_Q16))
+            : Math.sin(t * Math.PI * 4 + tick * 0.09 * phaseMul) * (0.2 + voice.lipOpen01 * 0.45);
+          const py = midY - v * amp;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      };
+
+      plotWave(wave?.forwardWave, 'rgba(34, 211, 238, 0.78)', 1, 1);
+      plotWave(wave?.backwardWave, 'rgba(52, 211, 153, 0.75)', 1, -1.1);
+      plotWave(wave?.modelPureWave, 'rgba(251, 191, 36, 0.95)', 1.25, 0.7);
+
+      // 8 Standing-Wave harmonic vocalization bars
+      const barAreaY = wy + waveH - 12;
+      const barGap = 2;
+      const barW = Math.max(4, Math.floor((faceW - 10 - barGap * 7) / 8));
+      for (let i = 0; i < 8; i++) {
+        const energy = voice.freqBands8[i] ?? 0.1;
+        const barH = Math.max(2, Math.round(energy * 10));
+        ctx.fillStyle = voiceColor;
+        ctx.globalAlpha = 0.45 + energy * 0.5;
+        ctx.fillRect(bx + 5 + i * (barW + barGap), barAreaY + (10 - barH), barW, barH);
+      }
+      ctx.globalAlpha = 1;
+
+      // Footer metrics inside Be <> body
+      ctx.font = '7.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(
+        `2.5D+t NCP · w=${(hwa.io.beSliceW + voice.wSliceOffset * 0.35).toFixed(2)} · lip=${Math.round(voice.lipOpen01 * 100)}% · coh=${Math.round(voice.thinkCoherence01 * 100)}%`,
+        bx + 4,
+        by + bh - 6
+      );
+      break;
+    }
+
     default: {
       // Custom deterministic Q8 waveform bars
       ctx.fillStyle = '#05080f';
@@ -4858,6 +5206,25 @@ export function runFb0HwaSelfTest(state: Fb0HwaForgeState): Fb0HwaSelfTestResult
       name: 'hwa_io_wire_digest',
       passed: state.hwas.every((h) => h.algebra.ioWireDigest64 !== 0n),
       detail: 'External I/O ↔ internal FSM/Q<T>/algebra wire digest live',
+    },
+    {
+      name: 'hwa_volumetric_4d',
+      passed: state.hwas.every((h) => {
+        const d =
+          h.archetype === 'be_entity'
+            ? buildVolumetric4dForBe(undefined, 0, { yaw: h.io.beYaw, sliceW: h.io.beSliceW })
+            : buildVolumetric4dForHwa({
+                symbolName: h.symbolName,
+                slot: h.slot,
+                additiveDepth: h.additiveStack?.depth ?? h.slot,
+                stackSize: state.hwas.length || 1,
+                energyQ16: h.energyQ16,
+                tickCount: h.tickCount,
+                tick: 0,
+              });
+        return d.criticalPath === false && d.ban3Bounded === true && d.projectionMode === '2.5d+t';
+      }),
+      detail: 'All HWAs & Be <> expose 4D → 2.5D+t non-critical-path descriptors',
     },
   ];
 
